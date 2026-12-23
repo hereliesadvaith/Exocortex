@@ -17,6 +17,8 @@ cd ~/exocortex || exit 1
   bash home/services.sh start
   # cron, for the nightly backup (home/backup.sh)
   if command -v crond >/dev/null && ! pgrep -x crond >/dev/null; then crond && echo "crond: started"; fi
+  # sshd, for SSH from the laptop on the same Wi-Fi (port 8022, keys only)
+  if command -v sshd >/dev/null && ! pgrep -x sshd >/dev/null; then sshd && echo "sshd: started"; fi
   # The MCP server and ngrok need the network; give Wi-Fi/mobile data a moment.
   sleep 10
   bash start.sh -d
