@@ -47,6 +47,14 @@ NGINX_DIR=$PREFIX/etc/nginx
 mkdir -p "$NGINX_DIR/apps.d" "$PREFIX/var/log/nginx"
 [[ -f $NGINX_DIR/nginx.conf.orig ]] || cp "$NGINX_DIR/nginx.conf" "$NGINX_DIR/nginx.conf.orig"
 sed -e "s|@REPO@|$REPO|g" -e "s|@PREFIX@|$PREFIX|g" "$HOME_DIR/nginx.conf.in" > "$NGINX_DIR/exocortex.conf"
+# Other devices allowed to reach the site: kept out of the repo, never overwritten.
+if [[ ! -f $NGINX_DIR/lan-allow.conf ]]; then
+  cat > "$NGINX_DIR/lan-allow.conf" <<'EOF'
+# Devices on the network that may open the home page and its API, one per line:
+#   allow 192.168.1.50;
+# Then: nginx -s reload. Empty means only the phone itself.
+EOF
+fi
 cat > "$NGINX_DIR/nginx.conf" <<EOF
 # Written by $REPO/home/install.sh; the site itself is exocortex.conf.
 # Termux's original is nginx.conf.orig.

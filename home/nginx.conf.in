@@ -1,13 +1,30 @@
 # Template: install.sh fills in @REPO@ and @PREFIX@ and writes the result to
 # $PREFIX/etc/nginx/exocortex.conf. Edit this file, not the generated one.
 
+# Which Origin headers may call /api/: none (curl and other tools), a page on localhost,
+# or a page served from this phone's own IP address (a device on the allowlist opening
+# http://<phone IP>/). Only IP-literal origins count, so a website that points its own
+# domain name at the phone (DNS rebinding) is still refused.
+map "$http_origin $host" $api_origin_ok {
+    default 0;
+    "~^ " 1;
+    "~^https?://(localhost|127\.0\.0\.1) " 1;
+    "~^https?://(\d+\.\d+\.\d+\.\d+) \1$" 1;
+}
+
 server {
-    # Loopback only: other devices on the network can't reach it. Port 80, so it's
-    # just http://localhost/ (Android lets apps bind 80).
-    listen 127.0.0.1:80 default_server;
+    # Listens on every interface, port 80 (Android lets apps bind 80), but only the phone
+    # itself and the addresses in lan-allow.conf get in; everyone else gets 403.
+    # lan-allow.conf lives outside the repo ($PREFIX/etc/nginx/lan-allow.conf), one
+    # `allow <ip>;` line per device; install.sh creates it empty, which means loopback only.
+    listen 80 default_server;
     server_name localhost;
     absolute_redirect off;
     server_tokens off;
+
+    allow 127.0.0.1;
+    include @PREFIX@/etc/nginx/lan-allow.conf;
+    deny all;
 
     root @REPO@/home/public;
     index index.html;
@@ -23,9 +40,9 @@ server {
 
     # PostgREST. Browsers send an Origin header on cross-site requests, so this only
     # lets the page itself (and tools that send no Origin, like curl) call the API: a
-    # website open in the phone's browser can't reach http://localhost/api/.
+    # website open in a browser can't reach /api/ (see $api_origin_ok above).
     location /api/ {
-        if ($http_origin !~ "^(https?://(localhost|127\.0\.0\.1))?$") {
+        if ($api_origin_ok = 0) {
             return 403;
         }
         proxy_pass http://127.0.0.1:3000/;

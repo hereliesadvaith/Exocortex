@@ -14,7 +14,7 @@ Claude / any MCP client
    ▼
 ngrok static domain ──► ngrok agent ──► server.py (MCP, 127.0.0.1:8000) ──► bash
                                                    ▲ started/stopped by the switch
-phone browser ──► nginx 127.0.0.1:80               │
+phone browser ──► nginx :80 (phone + allowlist)    │
                     ├─ /        home/public (static page)
                     ├─ /api/    PostgREST 127.0.0.1:3000 ──► Postgres 18 (schema "home",
                     │                                         PL/Python functions)
@@ -204,7 +204,7 @@ It refreshes every 5 seconds while it's open (every second while switching). Lig
 
 ### How it works
 
-- **nginx** (`127.0.0.1:80`) serves `home/public/` and proxies `/api/` to PostgREST. Android lets apps listen on port 80 (not on most low ports, such as 53). nginx only listens on loopback, and `/api/` rejects requests whose `Origin` isn't `localhost`, so a website open in the phone's browser can't call it.
+- **nginx** (port 80) serves `home/public/` and proxies `/api/` to PostgREST. Android lets apps listen on port 80 (not on most low ports, such as 53). nginx listens on every interface but lets in only the phone itself and the devices listed in `$PREFIX/etc/nginx/lan-allow.conf` (one `allow <ip>;` per line, then `nginx -s reload`; kept out of the repo, and empty by default, which means loopback only). Everyone else gets 403. `/api/` also rejects requests whose `Origin` isn't `localhost` or the phone's own IP address, so a website open in a browser can't call it.
 - **PostgREST** (`127.0.0.1:3000`) logs in over the local socket as `home_api` and serves schema `home` (plus each app's schema, see below) as `home_web`, which in `home` can only read `home.apps` and call two functions.
 - **`home.status()`** and **`home.mcp_set(enabled)`** are PL/Python `SECURITY DEFINER` functions, so they run as the Termux user: they read `/proc`, PID files and logs, and `mcp_set` runs `start.sh -d` or `stop` detached. Only one switch runs at a time.
 
@@ -269,5 +269,5 @@ on conflict (id) do update set name = excluded.name, description = excluded.desc
 ## Security notes
 
 - Anyone you allowlist can run any command on the phone with Termux's rights, including reading `.env` and `~/.pgpass`, so keep the allowlist to yourself.
-- The home page and its API are reachable only from the phone (loopback), and only the page itself can call the API from a browser. Any app installed on the phone could still call `localhost/api/` directly, including the MCP switch.
+- The home page and its API have no login: they are reachable from the phone and from the devices in `lan-allow.conf`, and only the page itself can call the API from a browser. Allow only your own devices, by fixed address (reserve them in the router), and only on a network you trust: another device given an allowed address on the same network gets the same access, including the MCP switch. Any app installed on the phone can also call `localhost/api/` directly.
 - Never commit `.env`. It holds your OAuth secret and ngrok token.
