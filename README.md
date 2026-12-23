@@ -3,11 +3,13 @@
 A to-do app for the phone: tasks with due dates, priorities, notes and repeats, grouped into lists, with Today, Upcoming, All and Done views and search. It opens at **http://localhost/todos/**, and has a tile on the exocortex home page at http://localhost/.
 
 ```
-phone browser ──► nginx (127.0.0.1:80) ─┬─ /todos/  ──► public/ (static page)
-                                        └─ /api/    ──► PostgREST ──► Postgres, schema "todos"
+phone or laptop ──► nginx :80 (phone + allowlist) ─┬─ /todos/  ──► public/ (static page)
+                                                   └─ /api/    ──► PostgREST ──► Postgres, schema "todos"
 ```
 
 There's no server process of its own: the page is static, and its data and logic live in the `todos` schema, called through the PostgREST that the home page already runs. The look comes from the home page's `/ui.css`.
+
+From a laptop on the same Wi-Fi it opens at `http://<phone>/todos/` once the laptop is in the phone's allowlist (see [Other devices](https://github.com/hereliesadvaith/exocortex#other-devices) in the `main` README), and in the side panel of the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page.
 
 ## Install
 
