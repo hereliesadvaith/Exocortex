@@ -3,11 +3,13 @@
 A job-hunt tracker for the phone: applications through their stages, interview rounds with times and results, a notice-period countdown, and nudges when an application goes quiet. It opens at **http://localhost/jobs/**, and has a tile on the exocortex home page at http://localhost/.
 
 ```
-phone browser ──► nginx (127.0.0.1:80) ─┬─ /jobs/  ──► public/ (static page)
-                                        └─ /api/   ──► PostgREST ──► Postgres, schema "jobs"
+phone or laptop ──► nginx :80 (phone + allowlist) ─┬─ /jobs/  ──► public/ (static page)
+                                                   └─ /api/   ──► PostgREST ──► Postgres, schema "jobs"
 ```
 
 There's no server process of its own: the page is static, and its data and logic live in the `jobs` schema, called through the PostgREST that the home page already runs. The look comes from the home page's `/ui.css`.
+
+From a laptop on the same Wi-Fi it opens at `http://<phone>/jobs/` once the laptop is in the phone's allowlist (see [Other devices](https://github.com/hereliesadvaith/exocortex#other-devices) in the `main` README), and in the side panel of the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page.
 
 ## Install
 
