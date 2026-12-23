@@ -4,22 +4,54 @@ A personal server on an Android phone, running natively in Termux (no PRoot):
 
 - an **MCP server** that gives an AI assistant a shell on the phone, published through an ngrok static domain and limited to allowlisted GitHub accounts;
 - **PostgreSQL** with PL/Python, for data;
-- a **home page** at `http://localhost/` with your apps, an on/off switch for the MCP server, and the phone's status.
+- a **home page** at `http://localhost/` with your apps, an on/off switch for the MCP server, and the phone's status;
+- **apps** (habits, todos, jobs, TV Time) that keep their data in Postgres and their pages on the phone;
+- a **desktop start page** for the laptop that shows the same apps in a side panel over home Wi-Fi.
 
-Custom apps live on their own branches and plug into the home page; this branch (`main`) is the core.
+<p>
+  <img src="docs/screenshots/phone-home.png" alt="The phone's home page: apps, the MCP switch and status" width="260">
+  <img src="docs/screenshots/phone-tvtime.png" alt="The TV Time app on the phone" width="260">
+</p>
+
+![The desktop start page with TV Time open in the side panel](docs/screenshots/desktop.png)
+
+## Branches
+
+This branch (`main`) is the core. Everything else lives on its own branch, with its own history and README:
+
+| Branch | What | Runs on | Opens at |
+|---|---|---|---|
+| `main` | MCP server, Postgres setup, PostgREST, nginx, the home page, shared `/ui.css` and `/ui.js`, backups, boot script | phone | `http://localhost/` |
+| [`habits`](https://github.com/hereliesadvaith/exocortex/tree/habits) | Habit tracker: check-offs, counts and minutes, streaks, 16-week history | phone | `/habits/` |
+| [`todos`](https://github.com/hereliesadvaith/exocortex/tree/todos) | Tasks with due dates, priorities, repeats and lists | phone | `/todos/` |
+| [`jobs`](https://github.com/hereliesadvaith/exocortex/tree/jobs) | Job hunt: applications, interview rounds, notice-period countdown | phone | `/jobs/` |
+| [`tvtime`](https://github.com/hereliesadvaith/exocortex/tree/tvtime) | Movies and series watched, with IMDb search and posters | phone | `/tvtime/` |
+| [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) | Browser start page for the laptop: clock, search, shortcuts, and the phone's apps in a slide-out panel | laptop | `http://localhost/` on the laptop |
+
+The apps run no process of their own: each is a schema in Postgres, called through PostgREST, plus static pages served by nginx (see [Adding a custom app](#adding-a-custom-app)).
+
+Once the core is set up (sections 1–4 below), installing an app is two commands on the phone, and `install.sh` is safe to run again after a `git pull`:
+
+```sh
+git clone -b <app> https://github.com/hereliesadvaith/exocortex.git ~/apps/<app>
+~/apps/<app>/install.sh
+```
 
 ```
 Claude / any MCP client
    │ HTTPS + GitHub OAuth
    ▼
 ngrok static domain ──► ngrok agent ──► server.py (MCP, 127.0.0.1:8000) ──► bash
-                                                   ▲ started/stopped by the switch
-phone browser ──► nginx :80 (phone + allowlist)    │
-                    ├─ /        home/public (static page)
-                    ├─ /api/    PostgREST 127.0.0.1:3000 ──► Postgres 18 (schema "home",
-                    │                                         PL/Python functions)
-                    └─ /<app>/  custom apps ($PREFIX/etc/nginx/apps.d/)
+
+phone browser ───┐
+                 ├──► nginx :80 (the phone itself + lan-allow.conf)
+laptop browser ──┘      ├─ /        home/public: the home page
+  (home Wi-Fi)          ├─ /api/    PostgREST 127.0.0.1:3000 ──► Postgres 18: schema "home"
+                        │                                         and one per app, PL/Python
+                        └─ /<app>/  app pages ($PREFIX/etc/nginx/apps.d/)
 ```
+
+The home page's MCP switch (`home.mcp_set`, through `/api/`) starts and stops `server.py` and the ngrok agent together.
 
 | Path | What |
 |---|---|
@@ -27,6 +59,7 @@ phone browser ──► nginx :80 (phone + allowlist)    │
 | `home/` | Home page: static files (and `/ui.css`, `/ui.js` for apps), `schema.sql`, `install.sh`, `services.sh`, `sync-api.sh`, `backup.sh`, nginx template |
 | `postgres/plpython/` | Builds PL/Python for Termux's Postgres |
 | `termux-boot/exocortex` | Starts everything after a reboot |
+| `docs/screenshots/` | The pictures in this README |
 
 ## Requirements
 
@@ -192,7 +225,7 @@ cd ~/exocortex && home/install.sh
 5. schedules the nightly backup (`crontab -l`) and starts cron;
 6. installs the boot script.
 
-Then open **http://localhost/** on the phone. Apps are at `http://localhost/<app>/`.
+Then open **http://localhost/** on the phone. Apps are at `http://localhost/<app>/`. To open them from a laptop on the same Wi-Fi as well, see [Other devices](#other-devices).
 
 | Section | Shows |
 |---|---|
@@ -217,6 +250,19 @@ It refreshes every 5 seconds while it's open (every second while switching). Lig
 `home/services.sh start|stop|restart|status` manages Postgres, PostgREST and nginx (`restart-postgrest` and `start-postgres` for one). PostgREST logs to `home/postgrest.log`, switch runs to `home/mcp-switch.log`.
 
 Android doesn't let apps read load, uptime, CPU, battery or temperature, so the page doesn't show them.
+
+### Other devices
+
+Out of the box only the phone itself can open the home page and the apps. To let your laptop in (for the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page, or just a browser), add its address to the allowlist on the phone:
+
+```sh
+echo 'allow 192.168.20.4;  # laptop' >> $PREFIX/etc/nginx/lan-allow.conf
+nginx -s reload
+```
+
+Then `http://<phone>/` and its apps open on the laptop, and `curl http://<phone>/api/apps` answers. Anything not on the list gets `403`. It only works on the network those addresses belong to: on the phone's hotspot or another Wi-Fi the laptop gets a different address and is refused. Reserve both addresses in the router so they don't change.
+
+When `lan-allow.conf` first goes from loopback-only to listening on the network, `nginx -s reload` can fail with `bind() to 0.0.0.0:80 failed (98: Address already in use)` (in `$PREFIX/var/log/nginx/error.log`) and keep the old config: restart it once with `nginx -s stop; home/services.sh start`.
 
 ### Adding a custom app
 
@@ -261,6 +307,8 @@ on conflict (id) do update set name = excluded.name, description = excluded.desc
 | `home/backup.log`: `UPLOAD FAILED` | The dump itself is fine and still on the phone. Run `rclone lsd <remote>:` to see why rclone can't reach the remote; the next run uploads what's missing. |
 | `ngrok.log`: `unable to check interfaces ... netlinkrib: permission denied` | Harmless: Android hides network interfaces from apps. |
 | Home page: "Can't reach the home API" | `home/services.sh status`; start what's down with `home/services.sh start`. |
+| Laptop: `curl http://<phone>/` gets `403` | The laptop's address isn't in `$PREFIX/etc/nginx/lan-allow.conf` (or changed): `ip -4 addr` on the laptop, fix the line, `nginx -s reload`. |
+| Laptop: the phone doesn't answer at all | nginx is still on its loopback-only config, or you're on another network. See [Other devices](#other-devices). |
 | Postgres won't start after an unclean shutdown: `lock file "postmaster.pid" already exists` | `home/services.sh start` removes a stale PID file; or delete `$PREFIX/var/lib/postgresql/postmaster.pid` if no Postgres is running. |
 | `KeyError: 'GITHUB_CLIENT_ID'` (or another variable) on start | That variable is missing from `.env`. |
 | Every client gets `401` after signing in | Your GitHub username isn't in `GITHUB_ALLOWED_USERS`, or the OAuth app's callback URL doesn't match your domain. |

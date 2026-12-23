@@ -12,7 +12,7 @@ They're compiled against the installed Postgres's own headers and `pg_config.h` 
 ## Build and install
 
 ```sh
-pkg install -y postgresql python perl clang make
+pkg install -y postgresql python perl clang make curl
 ~/exocortex/postgres/plpython/build.sh
 ```
 
