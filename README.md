@@ -3,11 +3,13 @@
 A habit tracker for the phone: tick off today's habits, step counts and minutes up or down, backfill the last week, add a note to any day, and see streaks and a 16-week history per habit. It opens at **http://localhost/habits/**, and has a tile on the exocortex home page at http://localhost/.
 
 ```
-phone browser ──► nginx (127.0.0.1:80) ─┬─ /habits/  ──► public/ (static page)
-                                        └─ /api/     ──► PostgREST ──► Postgres, schema "habits"
+phone or laptop ──► nginx :80 (phone + allowlist) ─┬─ /habits/  ──► public/ (static page)
+                                                   └─ /api/     ──► PostgREST ──► Postgres, schema "habits"
 ```
 
 There's no server process of its own: the page is static, and its data and logic live in the `habits` schema, called through the PostgREST that the home page already runs. The look comes from the home page's `/ui.css`.
+
+From a laptop on the same Wi-Fi it opens at `http://<phone>/habits/` once the laptop is in the phone's allowlist (see [Other devices](https://github.com/hereliesadvaith/exocortex#other-devices) in the `main` README), and in the side panel of the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page.
 
 ## Install
 
