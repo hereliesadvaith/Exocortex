@@ -2,13 +2,17 @@
 
 Movies and series you watch, on the phone: what you're watching with a +1 per episode, what you're up to date on (and when new episodes are out), paused and finished series, every movie by the month you watched it, and a watchlist. Titles are IMDb titles: add them by searching IMDb by name, or with an IMDb link. It opens at **http://localhost/tvtime/**, and has a tile on the exocortex home page at http://localhost/.
 
+<img src="docs/tvtime.png" alt="TV Time on the phone: paused series with posters and episode counts" width="300">
+
 ```
-phone browser ──► nginx (127.0.0.1:80) ─┬─ /tvtime/  ──► public/ (static page)
-                                        └─ /api/     ──► PostgREST ──► Postgres, schema "tvtime"
-                     posters ◄── IMDb's image server (m.media-amazon.com), by link
+phone or laptop ──► nginx :80 (phone + allowlist) ─┬─ /tvtime/  ──► public/ (static page)
+                                                   └─ /api/     ──► PostgREST ──► Postgres, schema "tvtime"
+                                posters ◄── IMDb's image server (m.media-amazon.com), by link
 ```
 
 There's no server process of its own: the page is static, and its data and logic live in the `tvtime` schema, called through the PostgREST the home page already runs. The look comes from the home page's `/ui.css`.
+
+From a laptop on the same Wi-Fi it opens at `http://<phone>/tvtime/` once the laptop is in the phone's allowlist (see [Other devices](https://github.com/hereliesadvaith/exocortex#other-devices) in the `main` README), and in the side panel of the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page.
 
 ## Install
 
