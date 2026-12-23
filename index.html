@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='5' fill='%23d71921'/></svg>">
+<script>
+  // Apply saved theme before first paint to avoid a flash.
+  (function () {
+    var t = localStorage.getItem('sp.theme') || 'auto';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  @font-face { font-family: 'Doto'; src: url(fonts/doto.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: 'Space Mono'; src: url(fonts/spacemono-400.woff2) format('woff2'); font-weight: 400; }
+  @font-face { font-family: 'Space Mono'; src: url(fonts/spacemono-700.woff2) format('woff2'); font-weight: 700; }
+
+  /* Colours match the phone apps (Exocortex /ui.css). */
+  :root {
+    --red: #d71921;
+    --bg: #000000; --fg: #f2f2f0; --muted: #8b8b86; --line: #232323; --tile: #111111;
+    --dot: rgb(255 255 255 / .07); --unlit: #2a2a2a; --shadow: none;
+    --glass: #111111; --glass-line: #232323; --glass-hi: transparent;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root[data-theme="auto"] {
+      --bg: #f0f0ee; --fg: #0b0b0b; --muted: #74746f; --line: #e2e2de; --tile: #ffffff;
+      --dot: rgb(0 0 0 / .07); --unlit: #dcdcd7; --shadow: 0 1px 0 rgb(0 0 0 / .03);
+      --glass: #ffffff; --glass-line: #e2e2de; --glass-hi: transparent;
+      color-scheme: light;
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f0f0ee; --fg: #0b0b0b; --muted: #74746f; --line: #e2e2de; --tile: #ffffff;
+    --dot: rgb(0 0 0 / .07); --unlit: #dcdcd7; --shadow: 0 1px 0 rgb(0 0 0 / .03);
+    --glass: #ffffff; --glass-line: #e2e2de; --glass-hi: transparent;
+    color-scheme: light;
+  }
+
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    background-color: var(--bg);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+    background-size: 14px 14px;
+    color: var(--fg);
+    font: 400 13px/1.4 'Space Mono', ui-monospace, monospace;
+    letter-spacing: .04em;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 6vh 24px 72px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font: inherit; color: inherit; letter-spacing: inherit; }
+  button { background: none; border: 0; cursor: pointer; }
+
+  /* ---------- clock ---------- */
+  .clock { text-align: center; user-select: none; cursor: pointer; }
+  .time {
+    font-family: 'Doto', monospace; font-weight: 800; letter-spacing: .02em;
+    font-size: clamp(96px, 16vw, 200px); line-height: .9;
+    display: flex; align-items: center; justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .colon { display: flex; flex-direction: column; gap: .22em; margin: 0 .1em; transition: opacity .15s; }
+  .colon i { width: .075em; height: .075em; border-radius: 50%; background: var(--red); }
+  .colon.off { opacity: .2; }
+  .ampm { align-self: flex-end; font: 700 .14em/1 'Space Mono', monospace; color: var(--muted); letter-spacing: .1em; margin: 0 0 .5em .4em; }
+  .meta {
+    margin: 28px auto 0; width: min(560px, 100%);
+    display: flex; gap: 14px; justify-content: center; align-items: center;
+    text-transform: uppercase; color: var(--fg); font-size: 12px; letter-spacing: .18em;
+  }
+  .meta .rule { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--line)); }
+  .meta .rule.r { background: linear-gradient(90deg, var(--line), transparent); }
+  .meta .sec { font-variant-numeric: tabular-nums; }
+  .pip { width: 5px; height: 5px; border-radius: 50%; background: var(--red); flex: none; }
+  .pip.sm { width: 4px; height: 4px; }
+
+  /* ---------- search ---------- */
+  form.search {
+    margin-top: 48px; width: min(620px, 100%);
+    display: flex; align-items: center; gap: 12px;
+    border: 1px solid var(--glass-line); border-radius: 999px; background: var(--glass);
+    box-shadow: var(--shadow);
+    padding: 0 12px 0 22px; height: 54px;
+    transition: border-color .15s;
+  }
+  form.search:focus-within { border-color: var(--muted); }
+  form.search .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; }
+  form.search input {
+    flex: 1; min-width: 0; background: none; border: 0; outline: 0; font-size: 15px;
+  }
+  form.search input::placeholder { color: var(--muted); text-transform: uppercase; letter-spacing: .14em; font-size: 12px; }
+  kbd {
+    font: inherit; font-size: 11px; color: var(--muted); border: 1px solid var(--glass-line);
+    border-radius: 6px; padding: 2px 8px; flex: none;
+  }
+
+  /* ---------- shortcuts ---------- */
+  .grid {
+    margin-top: 44px; width: min(720px, 100%);
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 14px;
+  }
+  .tile {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 16px 8px 12px; border: 1px solid var(--glass-line); border-radius: 18px;
+    background: var(--glass); box-shadow: var(--shadow);
+    color: var(--fg); text-decoration: none;
+    transition: border-color .15s, transform .15s;
+  }
+  .tile:hover, .tile:focus-visible { border-color: var(--muted); outline: 0; transform: translateY(-2px); }
+  .glyph {
+    width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--line);
+    display: grid; place-items: center;
+    font-family: 'Doto', monospace; font-weight: 900; font-size: 30px; line-height: 1;
+  }
+  .ico { width: 30px; height: 30px; background: currentColor;
+    -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+  .icon-row { display: flex; gap: 10px; align-items: flex-start; }
+  .icon-row input { flex: 1; }
+  .icon-row .glyph { flex: none; width: 42px; height: 42px; font-size: 24px; }
+  .label {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .12em;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .idx { position: absolute; top: 8px; left: 11px; font-size: 9px; color: var(--muted); }
+  .tile.add { color: var(--muted); border-style: dashed; justify-content: center; display: none; }
+  body.editing .tile.add { display: flex; }
+  .tile.add .glyph { border-style: dashed; font-weight: 400; }
+  body.editing .tile:not(.add) { border-color: var(--red); }
+  body.editing .tile:not(.add)::after {
+    content: 'EDIT'; position: absolute; top: 7px; right: 10px; font-size: 9px; color: var(--red);
+  }
+  .tile.dragging { opacity: .35; }
+
+  /* ---------- footer ---------- */
+  footer {
+    position: fixed; bottom: 18px; left: 0; right: 0;
+    display: flex; justify-content: center; gap: 8px;
+  }
+  footer button {
+    font-size: 10px; text-transform: uppercase; letter-spacing: .16em; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; background: var(--bg);
+  }
+  footer button:hover, footer button.on { color: var(--fg); border-color: var(--fg); }
+  footer button.on::before { content: '● '; color: var(--red); }
+
+  /* ---------- phone apps: icon rail + slide-out panel ---------- */
+  :root { --panel-w: min(420px, calc(100vw - 32px)); }
+  .rail {
+    position: fixed; right: 16px; top: 50%; z-index: 20;
+    display: flex; flex-direction: column; gap: 6px; padding: 8px;
+    border: 1px solid var(--glass-line); border-radius: 999px;
+    background: var(--glass); box-shadow: var(--shadow);
+    transform: translateY(-50%); transition: transform .45s cubic-bezier(.2, .8, .2, 1), opacity .3s;
+  }
+  .rail[hidden] { display: none; }
+  body.panel-open .rail { transform: translate(calc(-1 * var(--panel-w) - 12px), -50%); }
+  /* Slide the page content left so it stays visible beside the panel. */
+  body { transition: padding-right .45s cubic-bezier(.2, .8, .2, 1); }
+  body.panel-open { padding-right: calc(var(--panel-w) + 96px); }
+  @media (max-width: 1100px) { body.panel-open { padding-right: 24px; } }
+  .rail button {
+    position: relative; width: 40px; height: 40px; border-radius: 50%;
+    display: grid; place-items: center; color: var(--muted);
+    transition: color .15s, background-color .15s;
+  }
+  .rail button:hover, .rail button.on { color: var(--fg); background: var(--line); }
+  .rail button.on::after {
+    content: ''; position: absolute; left: -3px; top: 50%; width: 4px; height: 4px; margin-top: -2px;
+    border-radius: 50%; background: var(--red); 
+  }
+  .rail .ai { width: 20px; height: 20px; background: currentColor;
+    -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+  .rail button .tip {
+    position: absolute; right: calc(100% + 12px); top: 50%; transform: translateY(-50%);
+    font-size: 10px; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap;
+    color: var(--fg); background: var(--bg); border: 1px solid var(--glass-line);
+    border-radius: 999px; padding: 4px 10px; opacity: 0; pointer-events: none; transition: opacity .15s;
+  }
+  .rail button:hover .tip { opacity: 1; }
+  .rail button kbd { display: none; }
+
+  .panel {
+    position: fixed; top: 16px; right: 16px; bottom: 16px; width: var(--panel-w); z-index: 19;
+    display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid var(--glass-line); border-radius: 30px; background: var(--bg);
+    box-shadow: 0 30px 80px -30px rgb(0 0 0 / .35);
+    transform: translateX(calc(100% + 32px)); visibility: hidden;
+    transition: transform .45s cubic-bezier(.2, .8, .2, 1), visibility 0s .45s;
+  }
+  body.panel-open .panel { transform: none; visibility: visible; transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+  .panel-bar {
+    flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 18px;
+    color: var(--fg); border-bottom: 1px solid var(--glass-line);
+    font-size: 10px; letter-spacing: .18em; text-transform: uppercase;
+  }
+  .panel-bar .pip { margin-right: 2px; }
+  .panel-bar .name { flex: 1; }
+  .panel-bar button { width: 30px; height: 30px; border-radius: 50%; color: var(--muted); font-size: 14px; }
+  .panel-bar button:hover { color: var(--fg); background: var(--line); }
+  .panel-body { position: relative; flex: 1; }
+  .panel-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+  .panel-body iframe[hidden] { display: none; }
+  .panel-body .loading {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    color: var(--muted); font-size: 10px; letter-spacing: .2em; text-transform: uppercase;
+  }
+
+  /* ---------- dialog ---------- */
+  dialog {
+    margin: auto;
+    border: 1px solid var(--line); border-radius: 22px; background: var(--bg); color: var(--fg);
+    padding: 26px; width: min(380px, 92vw);
+  }
+  dialog::backdrop { background: rgb(0 0 0 / .55); backdrop-filter: blur(3px); }
+  dialog h2 { font-family: 'Doto', monospace; font-weight: 900; font-size: 30px; margin-bottom: 18px; letter-spacing: .02em; }
+  dialog label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .16em; color: var(--muted); margin-bottom: 6px; }
+  dialog input {
+    width: 100%; background: var(--tile); border: 1px solid var(--line); border-radius: 12px;
+    padding: 10px 14px; outline: 0; margin-bottom: 16px; font-size: 14px;
+  }
+  dialog input:focus { border-color: var(--fg); }
+  .actions { display: flex; gap: 8px; margin-top: 4px; }
+  .actions button {
+    border: 1px solid var(--line); border-radius: 999px; padding: 8px 18px;
+    font-size: 11px; text-transform: uppercase; letter-spacing: .14em;
+  }
+  .actions .primary { background: var(--fg); color: var(--bg); border-color: var(--fg); margin-left: auto; }
+  .actions .danger { color: var(--red); border-color: var(--red); }
+  .actions .danger[hidden] { display: none; }
+</style>
+</head>
+<body>
+
+<div class="clock" id="clock" title="Click to switch 12/24h">
+  <div class="time" id="time">
+    <span id="hh">00</span><span class="colon" id="colon"><i></i><i></i></span><span id="mm">00</span>
+    <span class="ampm" id="ampm"></span>
+  </div>
+  <div class="meta">
+    <span class="rule"></span><span class="pip"></span>
+    <span id="date">—</span><span class="pip sm"></span><span class="sec" id="ss">00</span>
+    <span class="pip"></span><span class="rule r"></span>
+  </div>
+</div>
+
+<form class="search" id="search" autocomplete="off">
+  <span class="dot"></span>
+  <input id="q" name="q" placeholder="Search or enter address...">
+  <kbd>/</kbd>
+</form>
+
+<div class="grid" id="grid"></div>
+
+<footer>
+  <button id="editBtn" type="button">Edit</button>
+  <button id="themeBtn" type="button">Theme: auto</button>
+</footer>
+
+<nav class="rail" id="rail" hidden></nav>
+<aside class="panel" id="panel" aria-hidden="true">
+  <div class="panel-bar">
+    <span class="pip"></span><span class="name" id="panelName"></span>
+    <button type="button" id="panelReload" title="Reload">↻</button>
+    <button type="button" id="panelClose" title="Close (Esc)">✕</button>
+  </div>
+  <div class="panel-body" id="panelBody"><div class="loading" id="panelLoading">Loading</div></div>
+</aside>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h2 id="dlgTitle">NEW</h2>
+    <label for="fName">Name</label>
+    <input id="fName" required maxlength="40" placeholder="GitHub">
+    <label for="fUrl">URL</label>
+    <input id="fUrl" required placeholder="github.com">
+    <label for="fIcon">Icon <span style="text-transform:none">(blank = auto, "none" = letter)</span></label>
+    <div class="icon-row">
+      <input id="fIcon" list="iconList" placeholder="auto" spellcheck="false">
+      <span class="glyph" id="iconPreview"></span>
+    </div>
+    <datalist id="iconList"></datalist>
+    <div class="actions">
+      <button type="button" class="danger" id="delBtn" hidden>Delete</button>
+      <button type="button" id="cancelBtn">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  const SEARCH_URL = 'https://www.google.com/search?q=';
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  };
+
+  /* ---------- clock ---------- */
+  let h12 = store.get('sp.h12', false);
+  const pad = (n) => String(n).padStart(2, '0');
+  const DAYS = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+  const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  function tick() {
+    const d = new Date();
+    let h = d.getHours();
+    $('ampm').textContent = h12 ? (h < 12 ? 'AM' : 'PM') : '';
+    if (h12) h = h % 12 || 12;
+    $('hh').textContent = pad(h);
+    $('mm').textContent = pad(d.getMinutes());
+    $('ss').textContent = pad(d.getSeconds());
+    $('colon').classList.toggle('off', d.getSeconds() % 2 === 1);
+    $('date').textContent = `${DAYS[d.getDay()]} ${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  }
+  tick();
+  setTimeout(() => { tick(); setInterval(tick, 1000); }, 1000 - (Date.now() % 1000));
+  $('clock').onclick = () => { h12 = !h12; store.set('sp.h12', h12); tick(); };
+
+  /* ---------- search ---------- */
+  const looksLikeUrl = (s) =>
+    /^[a-z]+:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) ||
+    (!/\s/.test(s) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(s));
+  const toUrl = (s) => (/^[a-z]+:\/\//i.test(s) ? s : 'https://' + s).replace(/^https:\/\/localhost/i, 'http://localhost');
+  $('search').onsubmit = (e) => {
+    e.preventDefault();
+    const s = $('q').value.trim();
+    if (!s) return;
+    window.open(looksLikeUrl(s) ? toUrl(s) : SEARCH_URL + encodeURIComponent(s), '_blank', 'noopener');
+    $('q').value = '';
+    $('q').blur();
+  };
+
+  /* ---------- shortcuts ---------- */
+  let links = store.get('sp.links', [
+    { name: 'GitHub', url: 'https://github.com' },
+    { name: 'Mail', url: 'https://mail.google.com' },
+    { name: 'YouTube', url: 'https://youtube.com' },
+  ]);
+  let editing = false, editIndex = -1, dragFrom = -1;
+  let ICONS = new Set();
+  // Sites whose icon name differs from their domain.
+  const ICON_ALIASES = {
+    'mail.google.com': 'gmail', 'drive.google.com': 'gdrive', 'calendar.google.com': 'gcalendar',
+    'photos.google.com': 'gphotos', 'scholar.google.com': 'googlescholar', 'play.google.com': 'googlePlay',
+    'chatgpt.com': 'openai', 'x.com': 'x', 'twitter.com': 'twitter', 'web.whatsapp.com': 'chat',
+    'web.telegram.org': 'telegram', 'outlook.live.com': 'office', 'music.youtube.com': 'youtube',
+  };
+  function iconFor(l) {
+    const want = (l.icon || '').trim();
+    if (want.toLowerCase() === 'none') return null;
+    if (want) return ICONS.has(want) ? want : null;
+    let host = '';
+    try { host = new URL(l.url).hostname.replace(/^www\./, ''); } catch {}
+    if (ICON_ALIASES[host]) return ICON_ALIASES[host];
+    const key = l.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (ICONS.has(key)) return key;
+    for (const part of host.split('.')) if (part.length > 2 && ICONS.has(part)) return part;
+    return null;
+  }
+  function fillGlyph(el, l) {
+    const ic = iconFor(l);
+    el.textContent = '';
+    if (ic) {
+      const i = document.createElement('i');
+      i.className = 'ico';
+      i.style.setProperty('--src', `url("icons/${ic}.svg")`);
+      el.appendChild(i);
+    } else {
+      el.textContent = (l.name.trim()[0] || '?').toUpperCase();
+    }
+  }
+  const save = () => store.set('sp.links', links);
+
+  function render() {
+    const grid = $('grid');
+    grid.innerHTML = '';
+    links.forEach((l, i) => {
+      const a = document.createElement('a');
+      a.className = 'tile';
+      a.href = l.url;
+      a.draggable = true;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.innerHTML = `<span class="idx"></span><span class="glyph"></span><span class="label"></span>`;
+      a.querySelector('.idx').textContent = i < 9 ? pad(i + 1) : '';
+      fillGlyph(a.querySelector('.glyph'), l);
+      a.querySelector('.label').textContent = l.name;
+      a.onclick = (e) => { if (editing) { e.preventDefault(); openDialog(i); } };
+      a.oncontextmenu = (e) => { e.preventDefault(); openDialog(i); };
+      a.ondragstart = () => { dragFrom = i; a.classList.add('dragging'); };
+      a.ondragend = () => a.classList.remove('dragging');
+      a.ondragover = (e) => e.preventDefault();
+      a.ondrop = (e) => {
+        e.preventDefault();
+        if (dragFrom < 0 || dragFrom === i) return;
+        links.splice(i, 0, links.splice(dragFrom, 1)[0]);
+        dragFrom = -1; save(); render();
+      };
+      grid.appendChild(a);
+    });
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'tile add';
+    add.innerHTML = '<span class="glyph">+</span><span class="label">Add</span>';
+    add.onclick = () => openDialog(-1);
+    grid.appendChild(add);
+  }
+
+  function openDialog(i) {
+    editIndex = i;
+    const l = links[i] || { name: '', url: '' };
+    $('dlgTitle').textContent = i < 0 ? 'NEW' : 'EDIT';
+    $('fName').value = l.name;
+    $('fUrl').value = l.url;
+    $('fIcon').value = l.icon || '';
+    updatePreview();
+    $('delBtn').hidden = i < 0;
+    $('dlg').showModal();
+    $('fName').focus();
+  }
+  $('dlgForm').onsubmit = () => {
+    const name = $('fName').value.trim();
+    let url = $('fUrl').value.trim();
+    if (!/^[a-z]+:/i.test(url)) url = toUrl(url);
+    const icon = $('fIcon').value.trim();
+    const entry = icon ? { name, url, icon } : { name, url };
+    if (editIndex < 0) links.push(entry); else links[editIndex] = entry;
+    save(); render();
+  };
+  function updatePreview() {
+    let url = $('fUrl').value.trim();
+    if (url && !/^[a-z]+:/i.test(url)) url = toUrl(url);
+    fillGlyph($('iconPreview'), { name: $('fName').value || '?', url, icon: $('fIcon').value });
+  }
+  ['fName', 'fUrl', 'fIcon'].forEach((id) => $(id).addEventListener('input', updatePreview));
+  $('cancelBtn').onclick = () => $('dlg').close();
+  $('delBtn').onclick = () => { links.splice(editIndex, 1); save(); render(); $('dlg').close(); };
+
+  $('editBtn').onclick = () => {
+    editing = !editing;
+    document.body.classList.toggle('editing', editing);
+    $('editBtn').classList.toggle('on', editing);
+    $('editBtn').textContent = editing ? 'Done' : 'Edit';
+  };
+
+  /* ---------- theme ---------- */
+  const THEMES = ['auto', 'dark', 'light'];
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t;
+    localStorage.setItem('sp.theme', t);
+    $('themeBtn').textContent = 'Theme: ' + t;
+  }
+  setTheme(document.documentElement.dataset.theme);
+  $('themeBtn').onclick = () =>
+    setTheme(THEMES[(THEMES.indexOf(document.documentElement.dataset.theme) + 1) % THEMES.length]);
+
+  /* ---------- keyboard ---------- */
+  document.addEventListener('keydown', (e) => {
+    const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+    if (e.key === 'Escape' && typing && !$('dlg').open) { document.activeElement.blur(); return; }
+    if (e.key === 'Escape' && current && !$('dlg').open) { closePanel(); return; }
+    if (typing || $('dlg').open || e.ctrlKey || e.metaKey || e.altKey) return;
+    const app = phoneApps.find((a) => a.key === e.key.toLowerCase());
+    if (app) { e.preventDefault(); current === app ? closePanel() : openPanel(app); return; }
+    if (e.key === '/') { e.preventDefault(); closePanel(); $('q').focus(); }
+    else if (/^[1-9]$/.test(e.key) && links[e.key - 1]) window.open(links[e.key - 1].url, '_blank', 'noopener');
+  });
+
+  /* ---------- phone apps (Exocortex) ---------- */
+  // The phone serves its apps list at /api/apps; it only answers on home Wi-Fi
+  // (nginx allowlist), so anywhere else the rail just never appears.
+  const PHONE = 'http://192.168.20.3';
+  let phoneApps = [], current = null;
+  const frames = {};
+
+  function openPanel(app) {
+    current = app;
+    document.body.classList.add('panel-open');
+    $('panel').setAttribute('aria-hidden', 'false');
+    $('panelName').textContent = app.name;
+    [...$('rail').children].forEach((b) => b.classList.toggle('on', b.dataset.id === app.id));
+    Object.values(frames).forEach((f) => (f.hidden = true));
+    let f = frames[app.id];
+    if (!f) {
+      // First open: create the iframe now, so a new tab doesn't load every app.
+      f = frames[app.id] = document.createElement('iframe');
+      f.title = app.name;
+      f.src = PHONE + app.path;
+      $('panelLoading').hidden = false;
+      f.onload = () => { if (current === app) $('panelLoading').hidden = true; };
+      $('panelBody').appendChild(f);
+    } else {
+      $('panelLoading').hidden = true;
+    }
+    f.hidden = false;
+  }
+  function closePanel() {
+    if (!current) return;
+    current = null;
+    document.body.classList.remove('panel-open');
+    $('panel').setAttribute('aria-hidden', 'true');
+    [...$('rail').children].forEach((b) => b.classList.remove('on'));
+  }
+  $('panelClose').onclick = closePanel;
+  $('panelReload').onclick = () => {
+    if (!current) return;
+    $('panelLoading').hidden = false;
+    frames[current.id].src = PHONE + current.path;
+  };
+  // Click anywhere outside the panel and the rail closes it.
+  document.addEventListener('mousedown', (e) => {
+    if (current && !e.target.closest('#panel, #rail, dialog')) closePanel();
+  });
+
+  fetch(PHONE + '/api/apps', { signal: AbortSignal.timeout(2500) })
+    .then((r) => (r.ok ? r.json() : []))
+    .then((apps) => {
+      const used = new Set();
+      phoneApps = apps.filter((a) => a.path).map((a) => {
+        // Shortcut key: first letter of the name not already taken (and not a digit or '/').
+        const key = [...a.name.toLowerCase()].find((c) => /[a-z]/.test(c) && !used.has(c));
+        if (key) used.add(key);
+        return { ...a, key };
+      });
+      const rail = $('rail');
+      phoneApps.forEach((a) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.id = a.id;
+        b.innerHTML = '<i class="ai"></i><span class="tip"></span>';
+        b.querySelector('.tip').textContent = a.key ? `${a.name} · ${a.key.toUpperCase()}` : a.name;
+        if (a.icon) b.querySelector('.ai').style.setProperty('--src', `url("data:image/svg+xml,${encodeURIComponent(a.icon)}")`);
+        else { b.querySelector('.ai').remove(); b.prepend(a.name[0].toUpperCase()); }
+        b.onclick = () => (current === a ? closePanel() : openPanel(a));
+        rail.appendChild(b);
+      });
+      rail.hidden = phoneApps.length === 0;
+    })
+    .catch(() => {});
+
+  fetch('icons/index.json')
+    .then((r) => r.json())
+    .then((names) => {
+      ICONS = new Set(names);
+      $('iconList').innerHTML = names.map((n) => `<option value="${n}">`).join('');
+    })
+    .catch(() => {})
+    .finally(render);
+</script>
+</body>
+</html>
