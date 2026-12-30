@@ -5,7 +5,7 @@ A personal server on an Android phone, running natively in Termux (no PRoot):
 - an **MCP server** that gives an AI assistant a shell on the phone, published through an ngrok static domain and limited to allowlisted GitHub accounts;
 - **PostgreSQL** with PL/Python, for data;
 - a **home page** at `http://localhost/` with your apps, an on/off switch for the MCP server, and the phone's status;
-- **apps** (habits, todos, jobs, TV Time) that keep their data in Postgres and their pages on the phone;
+- **apps** (watch, todos, jobs, TV Time) that keep their data in Postgres and their pages on the phone;
 - a **desktop start page** for the laptop that shows the same apps in a side panel over home Wi-Fi.
 
 <p>
@@ -22,7 +22,7 @@ This branch (`main`) is the core. Everything else lives on its own branch, with 
 | Branch | What | Runs on | Opens at |
 |---|---|---|---|
 | `main` | MCP server, Postgres setup, PostgREST, nginx, the home page, shared `/ui.css` and `/ui.js`, backups, boot script | phone | `http://localhost/` |
-| [`habits`](https://github.com/hereliesadvaith/exocortex/tree/habits) | Habit tracker: check-offs, counts and minutes, streaks, 16-week history | phone | `/habits/` |
+| [`watch`](https://github.com/hereliesadvaith/exocortex/tree/watch) | CMF Watch Pro 2: daily goal rings, heart rate, workouts with training effect, zones and route maps; synced by the laptop over Bluetooth | phone, and a sync service on the laptop | `/watch/` |
 | [`todos`](https://github.com/hereliesadvaith/exocortex/tree/todos) | Tasks with due dates, priorities, repeats and lists | phone | `/todos/` |
 | [`jobs`](https://github.com/hereliesadvaith/exocortex/tree/jobs) | Job hunt: applications, interview rounds, notice-period countdown | phone | `/jobs/` |
 | [`tvtime`](https://github.com/hereliesadvaith/exocortex/tree/tvtime) | Movies and series watched, with IMDb search and posters | phone | `/tvtime/` |
@@ -253,7 +253,7 @@ Android doesn't let apps read load, uptime, CPU, battery or temperature, so the 
 
 ### Other devices
 
-Out of the box only the phone itself can open the home page and the apps. To let your laptop in (for the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page, or just a browser), add its address to the allowlist on the phone:
+Out of the box only the phone itself can open the home page and the apps. To let your laptop in (for the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page, the [`watch`](https://github.com/hereliesadvaith/exocortex/tree/watch) app's sync from the laptop, or just a browser), add its address to the allowlist on the phone:
 
 ```sh
 echo 'allow 192.168.20.4;  # laptop' >> $PREFIX/etc/nginx/lan-allow.conf
@@ -266,7 +266,7 @@ When `lan-allow.conf` first goes from loopback-only to listening on the network,
 
 ### Adding a custom app
 
-Apps live on their own branches (`habits`, `todos`, `jobs`, ...), checked out at `~/apps/<app>`, and run no process of their own:
+Apps live on their own branches (`watch`, `todos`, `jobs`, ...), checked out at `~/apps/<app>`, and run no process of their own:
 
 | Part | Where |
 |---|---|
@@ -283,7 +283,7 @@ An app's `install.sh`:
 
 ```sql
 insert into home.apps (id, name, description, path, health_url, icon, api_schema)
-values ('habits', 'Habits', 'Streaks & check-ins', '/habits/', 'http://127.0.0.1/habits/', '<svg ...>...</svg>', 'habits')
+values ('todos', 'Todos', 'Tasks & lists', '/todos/', 'http://127.0.0.1/todos/', '<svg ...>...</svg>', 'todos')
 on conflict (id) do update set name = excluded.name, description = excluded.description, path = excluded.path,
   health_url = excluded.health_url, icon = excluded.icon, api_schema = excluded.api_schema;
 ```

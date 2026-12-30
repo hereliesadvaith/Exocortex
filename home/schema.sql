@@ -33,7 +33,7 @@ create table if not exists home.apps (
   id          text primary key check (id ~ '^[a-z0-9][a-z0-9-]*$'),
   name        text not null,
   description text not null default '',
-  path        text not null,              -- where nginx serves it, e.g. /habits/
+  path        text not null,              -- where nginx serves it, e.g. /todos/ 
   health_url  text,                       -- any HTTP answer below 500 counts as up
   log_file    text,                       -- absolute path; error lines show on the page
   icon        text,                       -- inline <svg>, drawn in the page's text colour
