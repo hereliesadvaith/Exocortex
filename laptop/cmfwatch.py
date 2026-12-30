@@ -16,9 +16,8 @@ per-connection session key from a nonce.
   uv run cmfwatch.py find      make the watch vibrate
   uv run cmfwatch.py reparse [id|last|all]
                                decode recorded sync sessions again and push them
-  uv run cmfwatch.py serve     the service: syncs when the watch connects, every hour
-                               while it stays connected, and on POST /sync from the
-                               desktop start page (http://127.0.0.1:8787)
+  uv run cmfwatch.py serve     the service: syncs only on POST /sync from the desktop
+                               start page's button (http://127.0.0.1:8787)
 
 The watch hands each reading over once, so nothing is decoded before it's saved: every
 BLE notification of a sync is written to ~/.local/share/cmfwatch/outbox.db (tables
@@ -85,9 +84,6 @@ OUTBOX = Path.home() / ".local/share/cmfwatch/outbox.db"
 PHONE_NAME = b"Exocortex laptop"
 DEV_PATH = "/org/bluez/hci0/dev_" + ADDR.replace(":", "_")
 
-CONNECT_DELAY = 10          # s after the watch connects before syncing
-MIN_GAP_AFTER_CONNECT = 600  # s: a reconnect within this long of a good sync doesn't sync again
-HOURLY = 3600
 
 CMD_READ, CMD_WRITE = "0000fff1-0000-1000-8000-00805f9b34fb", "0000fff2-0000-1000-8000-00805f9b34fb"
 DATA_READ = "02f00000-0000-0000-0000-00000000ffe2"
@@ -396,8 +392,10 @@ def build_batch(messages):
         elif n == "FIRMWARE_VERSION_RET":
             b["device"]["firmware"] = ".".join(str(x) for x in p)
         elif n == "ACTIVITY_DATA":
+            # 32 bytes: time, steps, distance (m), calories (kcal, 2 bytes: the next byte is
+            # something else, 0 until the first outdoor workout of the day), then unknowns
             for i in range(0, len(p) - len(p) % 32, 32):
-                b["activity"].append(list(struct.unpack_from("<IIII", p, i)))
+                b["activity"].append(list(struct.unpack_from("<IIIH", p, i)))
         elif n in ("HEART_RATE_MANUAL_AUTO", "HEART_RATE_WORKOUT"):
             src = "workout" if n == "HEART_RATE_WORKOUT" else "auto"
             for i in range(0, len(p) - len(p) % 8, 8):
@@ -643,7 +641,6 @@ class Service:
         self.lock = asyncio.Lock()
         self.last = None            # result of the last sync
         self.last_ok_at = 0
-        self.last_try_at = 0
         self.running = None         # task of the sync in progress
 
     async def run_sync(self, trigger):
@@ -654,7 +651,6 @@ class Service:
 
     async def _sync(self, trigger):
         async with self.lock:
-            self.last_try_at = time.time()
             res = await sync(trigger)
             self.last = res
             if res["ok"]:
@@ -666,41 +662,6 @@ class Service:
         return {"syncing": bool(self.running and not self.running.done()), "connected": watch_connected(),
                 "paired": KEYFILE.exists(), "last": self.last, "last_ok_at": self.last_ok_at or None,
                 "pending": pending, "phone": PHONE, "phones": PHONES}
-
-    async def on_connect(self):
-        await asyncio.sleep(CONNECT_DELAY)
-        # Our own LE connect, and a link that flaps, both look like the watch connecting
-        if time.time() - self.last_ok_at < MIN_GAP_AFTER_CONNECT or time.time() - self.last_try_at < 180:
-            return
-        if watch_connected():
-            await self.run_sync("connect")
-
-    async def watch_bluez(self):
-        """Sync when the watch (re)connects: comes back in range, laptop wakes, ..."""
-        from dbus_fast import BusType, Message
-        from dbus_fast.aio import MessageBus
-        bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
-        rule = (f"type='signal',interface='org.freedesktop.DBus.Properties',"
-                f"member='PropertiesChanged',path='{DEV_PATH}'")
-        await bus.call(Message(destination="org.freedesktop.DBus", path="/org/freedesktop/DBus",
-                               interface="org.freedesktop.DBus", member="AddMatch", signature="s", body=[rule]))
-
-        def handler(msg):
-            if msg.member != "PropertiesChanged" or msg.path != DEV_PATH:
-                return
-            iface, changed = msg.body[0], msg.body[1]
-            if iface == "org.bluez.Device1" and "Connected" in changed and changed["Connected"].value:
-                log("watch connected")
-                asyncio.get_running_loop().create_task(self.on_connect())
-        bus.add_message_handler(handler)
-        await bus.wait_for_disconnect()
-
-    async def hourly(self):
-        await asyncio.sleep(60)
-        while True:
-            if watch_connected() and time.time() - self.last_ok_at >= HOURLY - 120:
-                await self.run_sync("hourly")
-            await asyncio.sleep(300)
 
     async def serve(self):
         from aiohttp import web
@@ -742,9 +703,7 @@ class Service:
         pending = await push_pending()
         if pending[0]:
             log(f"pushed {pending[0]} waiting batch(es)")
-        if watch_connected():
-            asyncio.get_running_loop().create_task(self.on_connect())
-        await asyncio.gather(self.watch_bluez(), self.hourly())
+        await asyncio.Event().wait()   # syncs only when asked: the start page's button or `sync`
 
 
 async def main(action):

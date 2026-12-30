@@ -23,7 +23,7 @@ mkdir -p "$(dirname "$UNIT")"
 cat > "$UNIT" <<EOF
 # Written by $DIR/install.sh
 [Unit]
-Description=CMF watch sync for Exocortex (on connect, hourly, and the start page's button)
+Description=CMF watch sync for Exocortex (from the start page's button)
 After=network-online.target
 
 [Service]
