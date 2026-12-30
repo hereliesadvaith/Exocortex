@@ -62,6 +62,7 @@ The Exocortex Android app syncs the watch when it connects, hourly while it stay
 | `watch.gps` | GPS points from workouts: `ts`, `lat`, `lon` |
 | `watch.device` | The watch's address, battery, charging and firmware at the last sync (one row) |
 | `watch.settings` | One row: the goals (`step_goal`, `calorie_goal` in kcal, `distance_goal_m`); what the app sets on the watch (`hr_monitoring`, `spo2_monitoring`, `stress_monitoring`, and alert thresholds `hr_alert_low`, `hr_alert_high`, `hr_alert_active_high`, `spo2_alert_low`, 0 = off; null means not set here, the watch keeps its own); and what the phone does for the watch (`notify_enabled`, `notify_apps`, `find_phone`, `weather_enabled`, `weather_place`, `weather_lat`, `weather_lon`, `gps_assist`) |
+| `watch.notifications` | Notifications queued for the watch: `title`, `body`, `send_at`, `created_at`, `delivered_at` (null until the watch has it) |
 | `watch.sync_runs` | Every sync: when, what started it (`connect`, `hourly`, `button`; older runs also `manual`), whether it worked, counts, error |
 
 Days are the database time zone's days (Asia/Kolkata on the phone).
@@ -77,10 +78,15 @@ The page calls these through PostgREST at `/api/rpc/<function>` with the header 
 | `workout(id)` (GET) | One workout with its `route` (`[[ts, lat, lon], ...]`) and `heart_rate` (`[[ts, bpm], ...]`) |
 | `settings()` (GET) | All settings; the app reads them before each sync |
 | `set_settings(patch)` | Changes the settings named in `patch` (`{"hr_alert_high": 150}`), returns all of them; unknown names and out-of-range values are refused |
+| `notify(title, body = '', send_at = now)` | Queues a notification for the watch; returns its id. The app sends it when it's due and the watch is connected (it checks every 30 s): the watch shows the first 20 bytes of the title and 128 of the body. One more than a day overdue is never sent |
+| `due_notifications()` (GET), `delivered(ids)` | The app's side of the queue |
 | `ingest(batch)` | Called after each sync; the batch format is in `schema.sql` |
 
 ```sh
 curl -s -H 'Accept-Profile: watch' 'http://localhost/api/rpc/workouts?month=2026-12-01'
 curl -s -X POST -H 'Content-Profile: watch' -H 'Content-Type: application/json' \
   -d '{"patch": {"step_goal": 10000}}' http://localhost/api/rpc/set_settings
+curl -s -X POST -H 'Content-Profile: watch' -H 'Content-Type: application/json' \
+  -d '{"title": "Call the bank", "send_at": "2026-12-31T10:00:00+05:30"}' http://localhost/api/rpc/notify
+psql -c "select watch.notify('Call the bank', 'before 5', '2026-12-31 10:00')"
 ```

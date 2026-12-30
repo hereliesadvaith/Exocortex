@@ -210,6 +210,55 @@ exception
   when not_null_violation then raise exception 'That setting can''t be empty' using errcode = '22023';
 end $$;
 
+-- ---- notifications for the watch ----------------------------------------------------
+-- A queue: watch.notify() adds one; the Android app checks every 30 s while the watch is
+-- connected, sends what's due (title cut to 20 bytes, body to 128 on the watch), then
+-- marks it delivered. Ones more than a day overdue are never sent (the watch was away);
+-- they stay here undelivered.
+
+create table if not exists watch.notifications (
+  id           int generated always as identity primary key,
+  title        text not null check (length(title) between 1 and 200),
+  body         text not null default '' check (length(body) <= 2000),
+  send_at      timestamptz not null default now(),
+  created_at   timestamptz not null default now(),
+  delivered_at timestamptz
+);
+create index if not exists notifications_due on watch.notifications (send_at) where delivered_at is null;
+
+create or replace function watch.notify(title text, body text default '', send_at timestamptz default null) returns int
+language plpgsql security definer set search_path = watch, pg_temp as $$
+declare new_id int;
+begin
+  insert into watch.notifications (title, body, send_at)
+  values (btrim(notify.title), coalesce(notify.body, ''), coalesce(notify.send_at, now()))
+  returning id into new_id;
+  return new_id;
+exception when check_violation then
+  raise exception 'A notification needs a title (up to 200 characters) and a body of up to 2000' using errcode = '22023';
+end $$;
+
+-- What's due and not delivered, oldest first, at most 20 at a time.
+create or replace function watch.due_notifications() returns jsonb
+language sql stable security definer set search_path = watch, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'title', n.title, 'body', n.body,
+                                               'send_at', extract(epoch from n.send_at)::bigint)
+                            order by n.send_at, n.id), '[]')
+  from (select * from watch.notifications
+        where delivered_at is null and send_at <= now() and send_at > now() - interval '1 day'
+        order by send_at, id limit 20) n
+$$;
+
+-- Called by the app once the watch has them. Returns how many were marked.
+create or replace function watch.delivered(ids int[]) returns int
+language plpgsql security definer set search_path = watch, pg_temp as $$
+declare n int;
+begin
+  update watch.notifications set delivered_at = now() where id = any(ids) and delivered_at is null;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
 -- Called by the app after each sync. Saving the same batch twice changes nothing,
 -- so the app can resend anything it isn't sure arrived. Timestamps are Unix seconds.
 --   {"run": {"started_at", "finished_at", "trigger", "ok", "error"},
@@ -298,4 +347,5 @@ end $$;
 grant usage on schema watch to home_web;
 revoke all on all functions in schema watch from public;
 grant execute on function watch.state(), watch.workouts(date), watch.workout(int),
-  watch.settings(), watch.set_settings(jsonb), watch.ingest(jsonb) to home_web;
+  watch.settings(), watch.set_settings(jsonb), watch.ingest(jsonb),
+  watch.notify(text, text, timestamptz), watch.due_notifications(), watch.delivered(int[]) to home_web;
