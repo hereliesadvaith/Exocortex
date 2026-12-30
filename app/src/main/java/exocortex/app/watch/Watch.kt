@@ -312,6 +312,12 @@ object Watch {
     }
 
     /** Decodes recorded sessions again and sends them to Exocortex (ingest ignores what it has). */
+    /** Deletes the saved recordings (not the pairing key, not undelivered syncs). */
+    suspend fun clearRecordings(): Int = withContext(Dispatchers.IO) {
+        check(!status.value.syncing) { "A sync is running: try again when it's done" }
+        store.clearRecordings()
+    }
+
     suspend fun reparse(ids: List<Long> = store.sessionIds()): String = withContext(Dispatchers.IO) {
         val fallback = authKey
         val out = StringBuilder()

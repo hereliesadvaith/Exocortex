@@ -67,6 +67,22 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "watch.db", null, 1) {
         return Recorded(id, head.first, head.second, head.third, pk)
     }
 
+    /** Deletes every recorded session and the syncs already delivered; keeps undelivered ones
+     *  and the settings (the pairing key). Returns how many sessions went. */
+    fun clearRecordings(): Int {
+        val db = writableDatabase
+        val n: Int
+        db.beginTransaction()
+        try {
+            db.delete("packets", null, null)
+            n = db.delete("sessions", null, null)
+            db.delete("batches", "pushed_at is not null", null)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        db.execSQL("vacuum")
+        return n
+    }
+
     // ---- outbox
 
     fun addBatch(trigger: String, payload: String, session: Long? = null): Long {

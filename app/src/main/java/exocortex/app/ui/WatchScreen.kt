@@ -361,6 +361,7 @@ private fun ThisPhone(setup: Setup) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmPair by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     var reparseOut by remember { mutableStateOf<String?>(null) }
     SectionTitle("This phone")
     Card(padding = 18.dp) {
@@ -380,6 +381,9 @@ private fun ThisPhone(setup: Setup) {
         SettingRow("Decode recordings again", "After a decoding fix: decodes every saved sync and resends it",
             onClick = { scope.launch { reparseOut = runCatching { Watch.reparse() }.getOrElse { it.message } } })
         Divider()
+        SettingRow("Delete saved recordings", "Everything already in Exocortex: decoding again then has nothing to work from",
+            onClick = { confirmClear = true }) { Text("DELETE", style = mono(12.sp, pal.red, bold = true)) }
+        Divider()
         SettingRow("Pair with the watch", "Makes a new pairing key: the watch then works only with this phone",
             onClick = { confirmPair = true }) { Text("PAIR", style = mono(12.sp, pal.red, bold = true)) }
     }
@@ -395,6 +399,21 @@ private fun ThisPhone(setup: Setup) {
             }
         }) { Text("Pair") } },
         dismissButton = { TextButton({ confirmPair = false }) { Text("Cancel") } },
+        containerColor = pal.card,
+    )
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Delete saved recordings?") },
+        text = { Text("Deletes every raw recording of the watch's syncs kept on this phone. What's already in Exocortex stays; the pairing key and any sync still waiting to be sent are kept. This can't be undone.") },
+        confirmButton = { TextButton({
+            confirmClear = false
+            scope.launch {
+                runCatching { Watch.clearRecordings() }
+                    .onSuccess { Toast.makeText(ctx, "Deleted $it recordings", Toast.LENGTH_SHORT).show() }
+                    .onFailure { Toast.makeText(ctx, it.message ?: "Not deleted", Toast.LENGTH_LONG).show() }
+            }
+        }) { Text("Delete", color = pal.red) } },
+        dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
         containerColor = pal.card,
     )
     reparseOut?.let { out ->
