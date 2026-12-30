@@ -1,7 +1,7 @@
 # Exocortex for Android
 
-The phone's companion app for Exocortex. It shows no data (that's the web apps, on the
-phone and the laptop): it **syncs** devices into Exocortex and holds the **settings** of
+The phone's companion app for Exocortex. It shows no data (that's the web apps, in any
+browser): it **syncs** devices into Exocortex and holds the **settings** of
 the Exocortex apps, one tile each. Everything goes into Exocortex on the same phone
 (PostgREST at `http://127.0.0.1`, one schema per app).
 
@@ -56,22 +56,19 @@ The APK is signed with the local debug key: a personal app, installed with adb.
 
 1. **Exocortex:** the `watch` branch's schema must be installed on the phone (it adds the
    settings and `watch.set_settings`).
-2. **Pairing key:** the app logs in with the laptop client's key, so the watch doesn't need
-   pairing again. The app asks before using it:
-   ```sh
-   adb shell am start -n exocortex.app/.MainActivity --es authkey "$(cat ~/.config/cmfwatch/authkey)"
-   ```
-   (Or **Watch → Pair with the watch**: a new key; the laptop then stops working with it.)
-3. **Allow Bluetooth** and notifications when asked, and fix **Background** on the Watch
+2. **Allow Bluetooth** and notifications when asked, and fix **Background** on the Watch
    screen so Android doesn't cut the connection.
-4. **Free the watch from the laptop** (it talks to one device at a time over LE): stop the
-   laptop service, `systemctl --user disable --now cmfwatch`, and disconnect it there,
-   `bluetoothctl disconnect 3C:B0:ED:3F:F0:55`.
+3. **Pairing:** **Watch → Pair with the watch**, with the watch nearby and not connected to
+   anything else (it talks to one device at a time over LE). Pairing unbinds the watch from
+   any other app (Nothing X, Gadgetbridge). A pairing key saved elsewhere can be handed over
+   instead; the app asks before using it:
+   ```sh
+   adb shell am start -n exocortex.app/.MainActivity --es authkey <hex key>
+   ```
 
 ## Tests
 
 `./gradlew test` runs the protocol tests: packets, the settings, notification and weather
 payloads (byte for byte, as Gadgetbridge lays them out), and the decoder against real
-sessions recorded by the laptop client, which must decode exactly as the Python client
-decodes them. That one needs a fixture made from your own recordings (private, never
-committed): `CMF_FIXTURE=/path/to/fixture.json ./gradlew test`.
+recorded sessions and their saved decoded output. That one needs a fixture made from your
+own recordings (private, never committed): `CMF_FIXTURE=/path/to/fixture.json ./gradlew test`.

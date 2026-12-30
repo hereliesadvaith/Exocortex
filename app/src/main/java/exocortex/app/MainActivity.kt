@@ -65,8 +65,8 @@ class MainActivity : ComponentActivity() {
                 var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
                 BackHandler(screen != Screen.HOME) { screen = Screen.HOME }
                 Column(
-                    Modifier.fillMaxSize().background(pal.bg).verticalScroll(rememberScrollState())
-                        .statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
+                    Modifier.fillMaxSize().background(pal.bg).statusBarsPadding()
+                        .verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     when (screen) {
                         Screen.HOME -> Home { screen = it }

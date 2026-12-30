@@ -51,11 +51,11 @@ class ProtocolTest {
     }
 
     /**
-     * Real sessions recorded by the laptop client, decoded here and compared with what the
-     * Python client decoded from the same packets. The fixture is private data, made by hand
+     * Real recorded sessions, decoded here and compared with the decoded output saved
+     * alongside them (made by the earlier Python client, which agreed with this decoder). The fixture is private data, made by hand
      * and never committed: CMF_FIXTURE=/path/to/fixture.json
      */
-    @Test fun matchesThePythonClient() {
+    @Test fun matchesRecordedSessions() {
         val path = System.getenv("CMF_FIXTURE")
         assumeTrue("set CMF_FIXTURE to run", path != null)
         val fx = JSONObject(File(path!!).readText())
@@ -76,7 +76,7 @@ class ProtocolTest {
             assertEquals("session ${s.getInt("id")}", canon(theirs), canon(mine))
             checked++
         }
-        println("matched the Python client on $checked recorded sessions")
+        println("matched the saved output on $checked recorded sessions")
     }
 
     @Test fun settingsPayloads() {

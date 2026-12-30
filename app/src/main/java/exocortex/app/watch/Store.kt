@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * pairing key and session keys).
  *
  *  sessions, packets  every BLE notification the watch sends, saved as it arrives and
- *                     before anything is decoded, with the session key (as on the laptop)
+ *                     before anything is decoded, with the session key
  *  batches            each decoded sync, marked unsent until the phone's watch.ingest
  *                     accepts it
  *  kv                 settings: the pairing key, the watch's address, the goals last sent

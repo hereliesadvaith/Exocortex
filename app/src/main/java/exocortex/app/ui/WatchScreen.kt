@@ -386,7 +386,7 @@ private fun ThisPhone(setup: Setup) {
     if (confirmPair) AlertDialog(
         onDismissRequest = { confirmPair = false },
         title = { Text("Pair with the watch?") },
-        text = { Text("This negotiates a new pairing key with the watch. Anything else paired with it (the laptop) stops working.") },
+        text = { Text("This negotiates a new pairing key with the watch. Any other app paired with it stops working.") },
         confirmButton = { TextButton({
             confirmPair = false
             scope.launch {

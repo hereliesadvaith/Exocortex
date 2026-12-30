@@ -302,7 +302,7 @@ object Watch {
         l.send(Cmd.FIND_WATCH)
     }
 
-    /** One-time pairing with the watch: replaces the pairing key (the laptop's stops working). */
+    /** One-time pairing with the watch: replaces the pairing key (any other app paired with the watch stops working). */
     suspend fun pair() = syncLock.withLock {
         val l = link ?: throw IOException("watch not connected")
         val key = l.pair()

@@ -58,7 +58,7 @@ fun Home(open: (Screen) -> Unit) {
         Card {
             KV(listOf("On this phone" to when (exo) { null -> "checking…"; true -> "running"; false -> "not running" }))
             Note(if (exo == false) "Start Exocortex in Termux: syncs wait on this phone until it runs."
-                 else "Data is in the Exocortex web apps, on the phone and the laptop. Settings live here.")
+                 else "Data is in the Exocortex web apps, in any browser. Settings live here.")
         }
     }
 }

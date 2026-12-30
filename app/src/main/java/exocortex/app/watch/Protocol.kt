@@ -1,8 +1,7 @@
 package exocortex.app.watch
 
-// The CMF Watch Pro 2 protocol, ported from laptop/cmfwatch.py (itself following
-// Gadgetbridge's cmfwatchpro driver). Plain Kotlin, no Android classes, so the unit
-// tests run it on the laptop against the Python client's output.
+// The CMF Watch Pro 2 protocol, following Gadgetbridge's cmfwatchpro driver. Plain
+// Kotlin, no Android classes, so the unit tests run it off the phone.
 //
 // A packet: F5 | len (2) | cmd1 (2) | count (2) | index (2) | cmd2 (2) | payload, big-endian
 // header. Payloads are AES-128-CBC with a fixed IV, a CRC32 (little-endian) appended
@@ -105,7 +104,7 @@ fun packets(cmd: Cmd, payload: ByteArray, key: ByteArray?, mtu: Int): List<ByteA
 /**
  * Turns the watch's BLE notifications into messages: reassembles packets, decrypts them
  * and joins multi-chunk messages. Used live and to decode recorded sessions again, so
- * both always agree. dropRepeats: BlueZ (the laptop) delivers every notification twice;
+ * both always agree. dropRepeats: recordings made through BlueZ (Linux) carry every notification twice;
  * recordings made there need it, Android's don't.
  */
 class Parser(
