@@ -183,13 +183,6 @@
   }
   .rail button:hover .tip { opacity: 1; }
   .rail button kbd { display: none; }
-  /* Sync watch: talks to the laptop's cmfwatch service (watch branch, laptop/) */
-  .rail .sync { margin-top: 4px; }
-  .rail .sync::before { content: ''; position: absolute; top: -6px; left: 10px; right: 10px; border-top: 1px solid var(--glass-line); }
-  .rail .sync svg { width: 19px; height: 19px; }
-  .rail .sync.busy svg { animation: spin 1s linear infinite; color: var(--fg); }
-  .rail .sync.err::after { content: ''; position: absolute; right: 7px; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
-  @keyframes spin { to { transform: rotate(360deg); } }
 
   .panel {
     position: fixed; top: 16px; right: 16px; bottom: 16px; width: var(--panel-w); z-index: 19;
@@ -562,55 +555,7 @@
       });
       rail.hidden = phoneApps.length === 0;
     })
-    .catch(() => {})
-    .finally(addSyncButton);
-
-  /* ---------- watch sync (laptop service on 127.0.0.1:8787) ---------- */
-  // Shown only when the service answers. It syncs on its own when the watch
-  // connects and hourly; this button syncs now. Works off home Wi-Fi too: what
-  // can't reach the phone waits in the service's outbox.
-  const SYNC = 'http://127.0.0.1:8787';
-  const agoText = (ts) => {
-    if (!ts) return 'never';
-    const s = Date.now() / 1000 - ts;
-    return s < 90 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
-  };
-  function addSyncButton() {
-    fetch(SYNC + '/status', { signal: AbortSignal.timeout(1500) }).then((r) => r.json()).then((st) => {
-      const rail = $('rail');
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'sync';
-      b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-13.7 5.6M4 12a8 8 0 0 1 13.7-5.6"/><path d="M18 3v4h-4M6 21v-4h4"/></svg><span class="tip"></span>';
-      const tip = b.querySelector('.tip');
-      let note = null;   // the last button sync's result, shown for a while
-      const show = (st) => {
-        b.classList.toggle('busy', st.syncing);
-        b.classList.toggle('err', !!(st.last && !st.last.ok) || st.pending > 0);
-        tip.textContent = st.syncing ? 'Syncing watch…'
-          : note || `Sync watch · ${agoText(st.last_ok_at)}${st.pending ? ` · ${st.pending} waiting` : ''}`;
-      };
-      const refresh = () => fetch(SYNC + '/status', { signal: AbortSignal.timeout(1500) }).then((r) => r.json()).then(show).catch(() => {});
-      b.onclick = async () => {
-        if (b.classList.contains('busy')) return;
-        note = null;
-        show({ syncing: true });
-        try {
-          const res = await (await fetch(SYNC + '/sync', { method: 'POST' })).json();
-          note = res.ok
-            ? `+${res.samples} · ${res.battery ?? '?'}%${res.pushed ? '' : ` · ${res.pending} waiting for phone`}`
-            : `Sync failed: ${res.error}`;
-          if (res.ok && frames.watch) frames.watch.src = PHONE + '/watch/';
-        } catch (e) { note = 'Sync service not answering'; }
-        await refresh();
-        setTimeout(() => { note = null; refresh(); }, 20000);
-      };
-      show(st);
-      setInterval(refresh, 30000);
-      rail.appendChild(b);
-      rail.hidden = false;
-    }).catch(() => {});
-  }
+    .catch(() => {});
 
   fetch('icons/index.json')
     .then((r) => r.json())

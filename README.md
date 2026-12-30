@@ -23,7 +23,6 @@ laptop browser ──► nginx on the laptop (http://localhost/) ──► this 
 | **Search** | Searches Google in a new tab. Anything that looks like an address (`github.com`, `localhost:8069`, `https://...`) opens directly instead. |
 | **Shortcuts** | Your own tiles, opened in a new tab. Each tile shows a dot-matrix icon picked from the site's name or address, or one you choose; with no match, the first letter. Drag to reorder. The **+** tile and editing only show in **Edit** mode (or right-click a tile). |
 | **Phone apps** | A column of the phone apps' icons on the right edge. Click one, or press its key, and the app slides in from the right in a phone-sized panel; the rest of the page moves left to make room. Each app loads the first time you open it and stays loaded, so switching is instant. ↻ reloads it. |
-| **Watch sync** | A sync button under the phone apps, shown when the [`watch`](https://github.com/hereliesadvaith/exocortex/tree/watch) branch's sync service runs on the laptop (`http://127.0.0.1:8787`). Click it to sync the watch now; it spins while any sync runs (the service also syncs by itself when the watch connects, and hourly). Hover it for the last sync, or the result of the one you just started; a red dot means the last sync failed or something is still waiting to reach the phone. An open Watch panel reloads after a sync. |
 | **Theme** | Auto (follows the system), dark or light, from the button at the bottom. The colours are the phone's (`/ui.css` on `main`). |
 
 Shortcuts, the theme and the clock format are saved in the browser's `localStorage` for `http://localhost` (keys `sp.links`, `sp.theme`, `sp.h12`); clearing that site's data resets them.
@@ -85,7 +84,7 @@ Then put the phone's address in `~/.srv/http/.env` (next to `index.html`; it's i
 echo 'EXO_PHONES=http://192.168.20.3,http://192.168.1.3' > ~/.srv/http/.env
 ```
 
-Without the file, the page uses the list at the top of the phone-apps part of `index.html`. The page reads `.env` on every load, so a change shows on the next new tab; the [`watch`](https://github.com/hereliesadvaith/exocortex/tree/watch) sync service reads the same line. nginx here listens only on `127.0.0.1`, so serving the file exposes it to nothing but this laptop.
+Without the file, the page uses the list at the top of the phone-apps part of `index.html`. The page reads `.env` on every load, so a change shows on the next new tab. nginx here listens only on `127.0.0.1`, so serving the file exposes it to nothing but this laptop.
 
 Reserve the addresses in the router (DHCP reservation) so they don't change. Check from the laptop: `curl http://<phone>/api/apps` lists the apps, and the icon rail appears on the start page.
 
