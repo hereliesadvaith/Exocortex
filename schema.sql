@@ -1,8 +1,7 @@
 -- Watch: schema "watch". Safe to run again; install.sh applies it.
 --
 -- Activity, heart rate and workouts from a CMF Watch Pro 2, synced by the Exocortex
--- Android app on this phone (the android branch; laptop/ in this branch is the older
--- laptop client) and saved here through watch.ingest.
+-- Android app on this phone (the android branch) and saved here through watch.ingest.
 --
 -- watch.activity     the watch's running totals for the day: steps, distance (m) and
 --                    calories (kcal) at each sample. They reset at midnight, so a
@@ -171,27 +170,11 @@ language sql stable security definer set search_path = watch, pg_temp as $$
   from watch.workouts w where w.id = workout.id
 $$;
 
--- The goals, for the laptop to send to the watch.
-create or replace function watch.goals() returns jsonb
-language sql stable security definer set search_path = watch, pg_temp as $$
-  select to_jsonb(s) - 'id' from watch.settings s
-$$;
+-- The laptop client's goal functions, replaced by settings()/set_settings().
+drop function if exists watch.goals();
+drop function if exists watch.set_goals(int, int, int);
 
 -- ---- writing ---------------------------------------------------------------------
-
-create or replace function watch.set_goals(step_goal int default null, calorie_goal int default null,
-                                           distance_goal_m int default null) returns jsonb
-language plpgsql security definer set search_path = watch, pg_temp as $$
-begin
-  update watch.settings s set
-    step_goal = coalesce(set_goals.step_goal, s.step_goal),
-    calorie_goal = coalesce(set_goals.calorie_goal, s.calorie_goal),
-    distance_goal_m = coalesce(set_goals.distance_goal_m, s.distance_goal_m)
-  where s.id = 1;
-  return (select to_jsonb(s) - 'id' from watch.settings s);
-exception when check_violation then
-  raise exception 'Goals out of range: steps 100-65000, calories 10-9999 kcal, distance 0.1-65 km' using errcode = '22023';
-end $$;
 
 create or replace function watch.settings() returns jsonb
 language sql stable security definer set search_path = watch, pg_temp as $$
@@ -228,7 +211,7 @@ exception
 end $$;
 
 -- Called by the app after each sync. Saving the same batch twice changes nothing,
--- so the laptop can resend anything it isn't sure arrived. Timestamps are Unix seconds.
+-- so the app can resend anything it isn't sure arrived. Timestamps are Unix seconds.
 --   {"run": {"started_at", "finished_at", "trigger", "ok", "error"},
 --    "device": {"address", "battery", "charging", "firmware"},
 --    "activity": [[ts, steps, distance, calories], ...],
@@ -314,5 +297,5 @@ end $$;
 
 grant usage on schema watch to home_web;
 revoke all on all functions in schema watch from public;
-grant execute on function watch.state(), watch.workouts(date), watch.workout(int), watch.goals(),
-  watch.set_goals(int, int, int), watch.settings(), watch.set_settings(jsonb), watch.ingest(jsonb) to home_web;
+grant execute on function watch.state(), watch.workouts(date), watch.workout(int),
+  watch.settings(), watch.set_settings(jsonb), watch.ingest(jsonb) to home_web;
