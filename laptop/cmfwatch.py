@@ -14,13 +14,17 @@ per-connection session key from a nonce.
   uv run cmfwatch.py sync      fetch new data from the watch and push it to the phone
   uv run cmfwatch.py push      push anything that didn't reach the phone yet
   uv run cmfwatch.py find      make the watch vibrate
+  uv run cmfwatch.py reparse [id|last|all]
+                               decode recorded sync sessions again and push them
   uv run cmfwatch.py serve     the service: syncs when the watch connects, every hour
                                while it stays connected, and on POST /sync from the
                                desktop start page (http://127.0.0.1:8787)
 
-The watch hands each reading over once, so every sync is written to a local outbox
-(~/.local/share/cmfwatch/outbox.db) before it goes to the phone, and stays there
-marked unsent until the phone's watch.ingest accepts it.
+The watch hands each reading over once, so nothing is decoded before it's saved: every
+BLE notification of a sync is written to ~/.local/share/cmfwatch/outbox.db (tables
+sessions and packets, with the session key) the moment it arrives. Decoding reads from
+there, and `reparse` can do it again after a fix. Each decoded sync is also kept as a
+batch, marked unsent until the phone's watch.ingest accepts it.
 
 The phone's addresses (one per Wi-Fi network, tried in turn) come from EXO_PHONES in
 the start page's .env file (CMF_ENV, default ~/.srv/http/.env), read again before
@@ -157,15 +161,119 @@ async def ensure_le():
 
 # ---- protocol ---------------------------------------------------------------------------
 
-class Watch:
-    def __init__(self, client):
-        self.c = client
-        self.key = None
-        self.q = asyncio.Queue()
-        self.shell = asyncio.Queue()
+class Parser:
+    """Turns the watch's BLE notifications into messages: reassembles packets, decrypts
+    them with the session key and joins multi-chunk messages. Used live and to decode
+    recorded sessions again (cmfwatch.py reparse), so both always agree."""
+
+    def __init__(self, key=None, fallback=None):
+        self.key = key              # the session key (the pairing key while logging in)
+        self.fallback = fallback    # the pairing key: the watch uses it before and during login
         self.bufs = {}
         self.chunks = {}
         self.last_raw = {}
+        self.problems = []      # packets that couldn't be decoded
+
+    def problem(self, msg):
+        log("skipped a packet:", msg)
+        self.problems.append(msg)
+
+    def feed(self, uuid, raw, t):
+        """One notification (received at Unix time t) -> list of (name, payload, code).
+        name is None for commands nobody has decoded; "SHELL" carries shell text."""
+        # BlueZ delivers each notification from this watch twice: drop exact repeats
+        last = self.last_raw.get(uuid)
+        if last and last[0] == raw and t - last[1] < 0.3:
+            return []
+        self.last_raw[uuid] = (raw, t)
+        if uuid == SHELL_READ:
+            return [("SHELL", raw.decode(errors="replace").strip(), "shell")]
+        buf = self.bufs.get(uuid, b"") + raw
+        if buf[0] != 0xF5:
+            self.bufs[uuid] = b""
+            return []
+        plen = struct.unpack(">H", buf[1:3])[0]
+        if plen > len(buf) - 11:
+            self.bufs[uuid] = buf
+            return []
+        self.bufs[uuid] = b""
+        _, _, cmd1, count, idx, cmd2 = struct.unpack(">BHHHHH", buf[:11])
+        name = BY_CODE.get((cmd1, cmd2))
+        code = f"{cmd1:04x}/{cmd2:04x}"
+        payload = b""
+        if plen:
+            if name not in PLAINTEXT:
+                # Try the session key, then the pairing key (ffff/a062, sent as soon as the
+                # watch connects, uses that). A packet neither opens is skipped, never fatal;
+                # its raw bytes stay in the recording.
+                payload = None
+                for k in dict.fromkeys(k for k in (self.key, self.fallback) if k):
+                    try:
+                        dec = aes(k, buf[11:11 + plen], False)
+                    except Exception:
+                        continue
+                    if zlib.crc32(dec[:-4]) == struct.unpack("<I", dec[-4:])[0]:
+                        payload = dec[:-4]
+                        break
+                if payload is None:
+                    self.problem(f"{name or code}: couldn't decrypt {plen} bytes: {buf[:64].hex()}")
+                    return []
+            else:
+                payload = buf[11:]
+        if count > 1:
+            acc = self.chunks.setdefault(code, bytearray())
+            if idx == 1:
+                acc.clear()
+            acc += payload
+            if idx != count:
+                return []
+            payload = bytes(self.chunks.pop(code))
+        return [(name, payload, code)]
+
+
+class Recorder:
+    """Saves every notification of a sync session in the outbox, as it arrives and before
+    anything is decoded, with the session key: a decoding mistake can then be fixed and
+    the session decoded again, and nothing the watch sends is ever lost."""
+
+    def __init__(self, trigger):
+        self.db = outbox()
+        self.id = self.db.execute("insert into sessions (started_at, trigger) values (?, ?)",
+                                  (time.time(), trigger)).lastrowid
+        self.db.commit()
+
+    def packet(self, uuid, raw, t):
+        self.db.execute("insert into packets (session, received_at, uuid, raw) values (?, ?, ?, ?)",
+                        (self.id, t, uuid, raw))
+        self.db.commit()
+
+    def set_key(self, key):
+        self.db.execute("update sessions set key = ? where id = ?", (key, self.id))
+        self.db.commit()
+
+
+class Watch:
+    def __init__(self, client, recorder=None, pairing_key=None):
+        self.c = client
+        self.rec = recorder
+        self.parser = Parser(fallback=pairing_key)
+        self.q = asyncio.Queue()
+        self.shell = asyncio.Queue()
+        self.messages = []      # every decoded (name, payload) this session
+
+    @property
+    def key(self):
+        return self.parser.key
+
+    @key.setter
+    def key(self, value):
+        self.parser.key = value
+        if self.rec and value:
+            self.rec.set_key(value)
+
+    @property
+    def problems(self):
+        return self.parser.problems
 
     async def send(self, name, payload=b""):
         cmd1, cmd2 = CMDS[name]
@@ -185,60 +293,26 @@ class Watch:
             await self.c.write_gatt_char(CMD_WRITE, pkt, response=True)
 
     def on_notify(self, char, data: bytearray):
-        uuid, raw = char.uuid, bytes(data)
-        # BlueZ delivers each notification from this watch twice: drop exact repeats
-        now = time.monotonic()
-        last = self.last_raw.get(uuid)
-        if last and last[0] == raw and now - last[1] < 0.3:
-            return
-        self.last_raw[uuid] = (raw, now)
+        uuid, raw, t = char.uuid, bytes(data), time.time()
+        if self.rec:
+            self.rec.packet(uuid, raw, t)     # saved first, decoded after
         if DEBUG:
             log("<-", uuid[4:8], raw.hex())
-        if uuid == SHELL_READ:
-            self.shell.put_nowait(raw.decode(errors="replace").strip())
-            return
-        buf = self.bufs.get(uuid, b"") + raw
-        if buf[0] != 0xF5:
-            self.bufs[uuid] = b""
-            return
-        plen = struct.unpack(">H", buf[1:3])[0]
-        if plen > len(buf) - 11:
-            self.bufs[uuid] = buf
-            return
-        self.bufs[uuid] = b""
-        _, _, cmd1, count, idx, cmd2 = struct.unpack(">BHHHHH", buf[:11])
-        name = BY_CODE.get((cmd1, cmd2))
-        payload = b""
-        if plen:
-            if name not in PLAINTEXT:
-                try:
-                    dec = aes(self.key, buf[11:11 + plen], False)
-                except Exception:
-                    self.q.put_nowait(("DECRYPT_FAILED", name or f"{cmd1:04x}/{cmd2:04x}"))
-                    return
-                payload, crc = dec[:-4], struct.unpack("<I", dec[-4:])[0]
-                if zlib.crc32(payload) != crc:
-                    self.q.put_nowait(("CRC_FAILED", name))
-                    return
+        for name, payload, code in self.parser.feed(uuid, raw, t):
+            if name == "SHELL":
+                self.shell.put_nowait(payload)
+            elif name is None:
+                if DEBUG:
+                    log(f"undecoded command {code}: {payload.hex()}")
             else:
-                payload = buf[11:]
-        if name is None:  # commands Gadgetbridge doesn't know either (weather/GPS requests, ...)
-            return
-        if count > 1:
-            acc = self.chunks.setdefault(name, bytearray())
-            if idx == 1:
-                acc.clear()
-            acc += payload
-            if idx != count:
-                return
-            payload = bytes(self.chunks.pop(name))
-        self.q.put_nowait((name, payload))
+                self.messages.append((name, payload))
+                self.q.put_nowait((name, payload))
 
     async def expect(self, *names, timeout=15):
         deadline = time.monotonic() + timeout
         while True:
             item = await asyncio.wait_for(self.q.get(), max(0.1, deadline - time.monotonic()))
-            if item[0] in ("DECRYPT_FAILED", "CRC_FAILED", "AUTH_FAILED"):
+            if item[0] == "AUTH_FAILED":
                 raise RuntimeError(f"watch: {item[0].lower().replace('_', ' ')} ({item[1]})")
             if not names or item[0] in names:
                 return item
@@ -291,10 +365,7 @@ class Watch:
         return True
 
     async def fetch(self, goals=None):
-        """Everything the watch hasn't handed over yet, as a watch.ingest batch.
-        The watch also sends sleep, SpO2 and stress; those aren't kept."""
-        b = {"device": {"address": ADDR}, "activity": [], "heart_rate": [], "resting_hr": [],
-             "workouts": [], "gps": []}
+        """Everything the watch hasn't handed over yet, as a watch.ingest batch."""
         await self.set_time()
         if goals:
             await self.send_goals(goals)
@@ -311,38 +382,53 @@ class Watch:
                     await self.send("ACTIVITY_FETCH_2", A5)
                 elif p[:1] == b"\x02":
                     break
-            elif n == "BATTERY":
-                b["device"].update(battery=p[0], charging=len(p) > 1 and p[1] == 1)
-            elif n == "FIRMWARE_VERSION_RET":
-                b["device"]["firmware"] = ".".join(str(x) for x in p)
-            elif n == "ACTIVITY_DATA":
-                for i in range(0, len(p) - len(p) % 32, 32):
-                    b["activity"].append(list(struct.unpack_from("<IIII", p, i)))
-            elif n in ("HEART_RATE_MANUAL_AUTO", "HEART_RATE_WORKOUT"):
-                src = "workout" if n == "HEART_RATE_WORKOUT" else "auto"
-                for i in range(0, len(p) - len(p) % 8, 8):
-                    b["heart_rate"].append([*struct.unpack_from("<Ii", p, i), src])
-            elif n == "HEART_RATE_RESTING":
-                for i in range(0, len(p) - len(p) % 5, 5):
-                    b["resting_hr"].append(list(struct.unpack_from("<IB", p, i)))
-            elif n == "WORKOUT_SUMMARY":
-                # 54 bytes a workout on the Watch Pro 2 (32 on the first Watch Pro)
-                size = 54 if len(p) % 54 == 0 else 32 if len(p) % 32 == 0 else 0
-                if not size:
-                    log(f"workout summary of {len(p)} bytes not understood: {p.hex()}")
-                for i in range(0, len(p) if size else 0, size or 1):
-                    b["workouts"].append(parse_workout(p[i:i + size]))
-            elif n == "WORKOUT_SUMMARY_V3":
-                log(f"workout summary v3 (newer watches) not decoded: {p.hex()}")
-            elif n == "WORKOUT_GPS":
-                for i in range(0, len(p) - len(p) % 12, 12):
-                    ts, lon, lat = struct.unpack_from("<Iii", p, i)
-                    b["gps"].append([ts, lat / 1e7, lon / 1e7])
-        # The watch repeats some readings; keep one per timestamp
-        for k in ("activity", "heart_rate", "resting_hr", "gps"):
+        return build_batch(self.messages)
+
+
+def build_batch(messages):
+    """Decoded messages -> a watch.ingest batch. The watch also sends sleep, SpO2 and
+    stress; those aren't kept (they stay in the recording)."""
+    b = {"device": {"address": ADDR}, "activity": [], "heart_rate": [], "resting_hr": [],
+         "workouts": [], "gps": []}
+    for n, p in messages:
+        if n == "BATTERY":
+            b["device"].update(battery=p[0], charging=len(p) > 1 and p[1] == 1)
+        elif n == "FIRMWARE_VERSION_RET":
+            b["device"]["firmware"] = ".".join(str(x) for x in p)
+        elif n == "ACTIVITY_DATA":
+            for i in range(0, len(p) - len(p) % 32, 32):
+                b["activity"].append(list(struct.unpack_from("<IIII", p, i)))
+        elif n in ("HEART_RATE_MANUAL_AUTO", "HEART_RATE_WORKOUT"):
+            src = "workout" if n == "HEART_RATE_WORKOUT" else "auto"
+            for i in range(0, len(p) - len(p) % 8, 8):
+                b["heart_rate"].append([*struct.unpack_from("<Ii", p, i), src])
+        elif n == "HEART_RATE_RESTING":
+            for i in range(0, len(p) - len(p) % 5, 5):
+                b["resting_hr"].append(list(struct.unpack_from("<IB", p, i)))
+        elif n == "WORKOUT_SUMMARY":
+            # 54 bytes a workout on the Watch Pro 2 (32 on the first Watch Pro)
+            size = 54 if len(p) % 54 == 0 else 32 if len(p) % 32 == 0 else 0
+            if not size:
+                log(f"workout summary of {len(p)} bytes not understood: {p.hex()}")
+            for i in range(0, len(p) if size else 0, size or 1):
+                b["workouts"].append(parse_workout(p[i:i + size]))
+        elif n == "WORKOUT_SUMMARY_V3":
+            log(f"workout summary v3 (newer watches) not decoded: {p.hex()}")
+        elif n == "WORKOUT_GPS":
+            for i in range(0, len(p) - len(p) % 12, 12):
+                ts, lon, lat = struct.unpack_from("<Iii", p, i)
+                b["gps"].append([ts, lat / 1e7, lon / 1e7])
+    return dedupe(b)
+
+
+def dedupe(b):
+    """The watch repeats some readings; keep one per timestamp."""
+    for k in ("activity", "heart_rate", "resting_hr", "gps"):
+        if k in b:
             b[k] = list({r[0]: r for r in b[k]}.values())
+    if "workouts" in b:
         b["workouts"] = list({w["start"]: w for w in b["workouts"]}.values())
-        return b
+    return b
 
 
 def parse_workout(p):
@@ -358,7 +444,7 @@ def parse_workout(p):
     return w
 
 
-async def with_watch(fn, pairing=False):
+async def with_watch(fn, pairing=False, recorder=None):
     """Connect over LE, log in (or pair), run fn(watch), and leave the link up:
     disconnecting through BlueZ would also drop the watch's audio link."""
     await ensure_le()
@@ -369,16 +455,17 @@ async def with_watch(fn, pairing=False):
         await client._backend._acquire_mtu()
     except Exception:
         pass
-    w = Watch(client)
+    key = None
+    if not pairing:
+        if not KEYFILE.exists():
+            raise RuntimeError("not paired yet: run `cmfwatch.py pair`")
+        key = bytes.fromhex(KEYFILE.read_text().strip())
+    w = Watch(client, None if pairing else recorder, key)   # pairing carries the key exchange: never recorded
     for ch in (CMD_READ, DATA_READ, SHELL_READ):
         await client.start_notify(ch, w.on_notify)
     try:
         if pairing:
             key = await w.pair()
-        else:
-            if not KEYFILE.exists():
-                raise RuntimeError("not paired yet: run `cmfwatch.py pair`")
-            key = bytes.fromhex(KEYFILE.read_text().strip())
         await w.login(key)
         return await fn(w)
     finally:
@@ -394,14 +481,25 @@ async def with_watch(fn, pairing=False):
 def outbox():
     OUTBOX.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(OUTBOX)
-    db.execute("""create table if not exists batches (
+    os.chmod(OUTBOX, 0o600)   # recordings hold session keys
+    db.executescript("""
+      pragma journal_mode = wal;
+      create table if not exists batches (
         id integer primary key, created integer not null, trigger text not null,
-        payload text not null, pushed_at integer)""")
+        payload text not null, pushed_at integer);
+      -- every notification of every sync session, saved before decoding
+      create table if not exists sessions (
+        id integer primary key, started_at real not null, trigger text not null,
+        key blob, batch integer references batches);
+      create table if not exists packets (
+        id integer primary key, session integer not null references sessions,
+        received_at real not null, uuid text not null, raw blob not null);
+      create index if not exists packets_session on packets (session, id);""")
     return db
 
 
 def counts_of(batch):
-    return {k: len(v) for k, v in batch.items() if isinstance(v, list) and v}
+    return {k: len(v) for k, v in batch.items() if isinstance(v, list) and v and k != "problems"}
 
 
 async def find_phone(s):
@@ -469,27 +567,73 @@ async def sync(trigger="manual"):
     started = int(time.time())
     error = None
     goals = await phone_goals()
+    session = {}
+    rec = Recorder(trigger)
     try:
-        batch = await asyncio.wait_for(with_watch(lambda w: w.fetch(goals)), 180)
+        batch = await asyncio.wait_for(
+            with_watch(lambda w: session.setdefault("w", w).fetch(goals), recorder=rec), 180)
     except Exception as e:
-        batch, error = {}, str(e) or type(e).__name__
-        log(f"sync ({trigger}) failed: {error}")
+        error = str(e) or type(e).__name__
+        # Keep whatever arrived before the failure: the watch counts it as delivered
+        # (and every notification is in the recording anyway)
+        w = session.get("w")
+        batch = build_batch(w.messages) if w and w.messages else {}
+        log(f"sync ({trigger}) failed: {error}" + (f"; kept {sum(counts_of(batch).values())} samples received before it" if counts_of(batch) else ""))
+    w = session.get("w")
+    if w and w.problems:
+        batch["problems"] = w.problems
     counts = counts_of(batch)
+    if batch.get("problems"):
+        counts["skipped packets"] = len(batch["problems"])   # shows in the app's sync log
     batch["run"] = {"started_at": started, "finished_at": int(time.time()), "trigger": trigger,
                     "ok": error is None, "error": error, "counts": counts}
     db = outbox()
-    db.execute("insert into batches (created, trigger, payload) values (?, ?, ?)",
-               (started, trigger, json.dumps(batch)))
+    bid = db.execute("insert into batches (created, trigger, payload) values (?, ?, ?)",
+                     (started, trigger, json.dumps(batch))).lastrowid
+    db.execute("update sessions set batch = ? where id = ?", (bid, rec.id))
     db.commit()
     sent, pending = await push_pending()
     device = batch.get("device", {})
     result = {"ok": error is None, "error": error, "trigger": trigger, "at": started, "counts": counts,
-              "samples": sum(counts.values()), "battery": device.get("battery"),
+              "samples": sum(v for k, v in counts.items() if k != "skipped packets"), "battery": device.get("battery"),
               "pushed": pending == 0, "pending": pending}
     if error is None:
         log(f"sync ({trigger}): {result['samples']} new samples {counts}, battery {device.get('battery')}%, "
             f"{'on the phone' if pending == 0 else f'{pending} batch(es) waiting for the phone'}")
     return result
+
+
+async def reparse(which):
+    """Decode recorded sessions again and send the result to the phone (watch.ingest
+    ignores what it already has). which: a session id, "last", or "all"."""
+    db = outbox()
+    if which == "all":
+        ids = [r[0] for r in db.execute("select id from sessions order by id")]
+    elif which == "last":
+        ids = [r[0] for r in db.execute("select id from sessions order by id desc limit 1")]
+    else:
+        ids = [int(which)]
+    for sid in ids:
+        key, trigger, started = db.execute("select key, trigger, started_at from sessions where id = ?", (sid,)).fetchone()
+        parser = Parser(key, bytes.fromhex(KEYFILE.read_text().strip()) if KEYFILE.exists() else None)
+        messages = []
+        n = 0
+        for uuid, raw, t in db.execute("select uuid, raw, received_at from packets where session = ? order by id", (sid,)):
+            n += 1
+            messages += [(name, p) for name, p, _ in parser.feed(uuid, bytes(raw), t) if name not in (None, "SHELL")]
+        batch = build_batch(messages)
+        if parser.problems:
+            batch["problems"] = parser.problems
+        counts = counts_of(batch)
+        print(f"session {sid} ({trigger}, {time.strftime('%Y-%m-%d %H:%M', time.localtime(started))}): "
+              f"{n} notifications, {len(messages)} messages -> {counts or 'nothing'}"
+              + (f", {len(parser.problems)} undecodable" if parser.problems else ""))
+        if counts:
+            db.execute("insert into batches (created, trigger, payload) values (?, ?, ?)",
+                       (int(time.time()), "reparse", json.dumps(batch)))
+            db.commit()
+    sent, pending = await push_pending()
+    print(f"sent {sent} batch(es) to the phone, {pending} waiting")
 
 
 # ---- service ---------------------------------------------------------------------------
@@ -628,10 +772,12 @@ async def main(action):
         print(f"sent {sent}, still waiting {pending}")
     elif action == "find":
         await with_watch(lambda w: w.send("FIND_WATCH"))
+    elif action == "reparse":
+        await reparse(sys.argv[2] if len(sys.argv) > 2 else "last")
 
 
 if __name__ == "__main__":
     act = sys.argv[1] if len(sys.argv) > 1 else ""
-    if act not in ("pair", "info", "sync", "push", "find", "serve"):
+    if act not in ("pair", "info", "sync", "push", "find", "serve", "reparse"):
         sys.exit(__doc__)
     asyncio.run(main(act))

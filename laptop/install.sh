@@ -33,6 +33,7 @@ ${CMF_PHONE:+Environment=CMF_PHONE=$CMF_PHONE
 }${CMF_ENV:+Environment=CMF_ENV=$CMF_ENV
 }Restart=on-failure
 RestartSec=15
+SuccessExitStatus=143
 
 [Install]
 WantedBy=default.target
