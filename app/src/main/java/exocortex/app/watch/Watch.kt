@@ -12,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +65,7 @@ object Watch {
     private val syncLock = Mutex()
     private var loop: Job? = null
     private var hourlyJob: Job? = null
+    private var queueJob: Job? = null
     @Volatile private var link: Link? = null
 
     fun init(ctx: Context) {
@@ -172,6 +174,7 @@ object Watch {
         link?.close()
         loop = scope.launch { connectLoop() }
         if (hourlyJob == null) hourlyJob = scope.launch { hourly() }
+        if (queueJob == null) queueJob = scope.launch { notificationQueue() }
     }
 
     @SuppressLint("MissingPermission")
@@ -219,6 +222,32 @@ object Watch {
         while (true) {
             delay(300_000)
             if (_status.value.link == Conn.READY && Store.now() - lastOkAt >= HOURLY - 120) sync("hourly")
+        }
+    }
+
+    /** Sends the notifications queued in Exocortex (watch.notify) when they're due, every
+     *  30 s while the watch is connected, and marks each one delivered once it's sent. */
+    private suspend fun notificationQueue() {
+        while (true) {
+            delay(30_000)
+            val l = link?.takeIf { _status.value.link == Conn.READY } ?: continue
+            runCatching {
+                val due = withContext(Dispatchers.IO) { Api.call("watch", "due_notifications") } as? JSONArray ?: return@runCatching
+                val sent = JSONArray()
+                try {
+                    for (i in 0 until due.length()) {
+                        val n = due.getJSONObject(i)
+                        l.send(Cmd.APP_NOTIFICATION, notificationPayload(255, n.getLong("send_at"), n.getString("title"), n.optString("body")))
+                        sent.put(n.getInt("id"))
+                        if (i < due.length() - 1) delay(1_500)      // one at a time, so each one buzzes
+                    }
+                } finally {         // what reached the watch is marked even if a later one failed
+                    if (sent.length() > 0) withContext(NonCancellable + Dispatchers.IO) {
+                        Api.call("watch", "delivered", JSONObject().put("ids", sent))
+                        Log.i(TAG, "sent ${sent.length()} queued notification(s)")
+                    }
+                }
+            }.onFailure { Log.w(TAG, "notification queue: ${it.message}") }
         }
     }
 

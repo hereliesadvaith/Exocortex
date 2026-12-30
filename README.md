@@ -28,6 +28,9 @@ the Exocortex apps, one tile each. Everything goes into Exocortex on the same ph
   - weather: a 7-day and 24-hour forecast for a chosen place, from Open-Meteo, hourly
     (only the place's coordinates, rounded, are sent)
   - GPS help: sends the phone's last known location so workouts find a GPS fix sooner
+- **Queued notifications:** anything can send the watch a notification through Exocortex,
+  `watch.notify(title, body, send_at)`; the app checks the queue every 30 s while the
+  watch is connected, sends what's due, and marks it delivered.
 - **Find watch**, the **sync log**, **pairing**, and the phone's own setup (Bluetooth,
   background, notification access).
 
