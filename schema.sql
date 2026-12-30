@@ -1,8 +1,8 @@
 -- Watch: schema "watch". Safe to run again; install.sh applies it.
 --
--- Activity, heart rate and workouts from a CMF Watch Pro 2, synced by the laptop
--- (laptop/ in this branch) and pushed here through watch.ingest. The phone never
--- talks to the watch itself.
+-- Activity, heart rate and workouts from a CMF Watch Pro 2, synced by the Exocortex
+-- Android app on this phone (the android branch; laptop/ in this branch is the older
+-- laptop client) and saved here through watch.ingest.
 --
 -- watch.activity     the watch's running totals for the day: steps, distance (m) and
 --                    calories (kcal) at each sample. They reset at midnight, so a
@@ -13,8 +13,10 @@
 -- watch.gps          GPS points recorded during workouts (a workout's route is the
 --                    points between its start and end)
 -- watch.device       the watch's battery and firmware at the last sync (one row)
--- watch.settings     the daily goals (one row); the laptop also sends them to the watch
--- watch.sync_runs    every sync the laptop ran: when, why, what it brought, errors
+-- watch.settings     the watch's settings (one row), edited in the Android app and
+--                    applied to the watch at the next sync: daily goals, health
+--                    monitoring, and what the phone does for the watch
+-- watch.sync_runs    every sync: when, why, what it brought, errors
 --
 -- Days are the database time zone's days (Asia/Kolkata on the phone).
 --
@@ -86,11 +88,31 @@ create table if not exists watch.settings (
 );
 insert into watch.settings (id) values (1) on conflict do nothing;
 
+-- Settings the app sends to the watch. null: not set here, the watch keeps its own.
+alter table watch.settings
+  add column if not exists hr_monitoring boolean,             -- continuous heart rate
+  add column if not exists hr_alert_low integer check (hr_alert_low = 0 or hr_alert_low between 30 and 100),
+  add column if not exists hr_alert_high integer check (hr_alert_high = 0 or hr_alert_high between 100 and 220),
+  add column if not exists hr_alert_active_high integer       -- during a workout
+    check (hr_alert_active_high = 0 or hr_alert_active_high between 100 and 220),
+  add column if not exists spo2_alert_low integer check (spo2_alert_low = 0 or spo2_alert_low between 70 and 99),
+  add column if not exists spo2_monitoring boolean,           -- all-day SpO2
+  add column if not exists stress_monitoring boolean,
+-- What the phone does for the watch (alert thresholds: 0 = off)
+  add column if not exists notify_enabled boolean not null default false,  -- forward phone notifications
+  add column if not exists notify_apps text[] not null default '{}',       -- ... from these apps (package names)
+  add column if not exists find_phone boolean not null default true,       -- the watch can ring the phone
+  add column if not exists weather_enabled boolean not null default false, -- weather to the watch (Open-Meteo)
+  add column if not exists weather_place text,
+  add column if not exists weather_lat double precision check (weather_lat between -90 and 90),
+  add column if not exists weather_lon double precision check (weather_lon between -180 and 180),
+  add column if not exists gps_assist boolean not null default false;      -- the phone's location, for faster GPS fixes
+
 create table if not exists watch.sync_runs (
     id integer generated always as identity primary key,
     started_at timestamptz not null,
     finished_at timestamptz,
-    trigger text not null default 'button',   -- button, connect, hourly, manual
+    trigger text not null default 'button',   -- connect, hourly, button (the app), manual
     ok boolean not null,
     counts jsonb not null default '{}',
     error text
@@ -171,7 +193,41 @@ exception when check_violation then
   raise exception 'Goals out of range: steps 100-65000, calories 10-9999 kcal, distance 0.1-65 km' using errcode = '22023';
 end $$;
 
--- Called by the laptop after each sync. Saving the same batch twice changes nothing,
+create or replace function watch.settings() returns jsonb
+language sql stable security definer set search_path = watch, pg_temp as $$
+  select to_jsonb(s) - 'id' from watch.settings s
+$$;
+
+-- Changes the settings named in patch ({"hr_monitoring": true, ...}); null clears a
+-- watch setting back to "not set". Returns all settings.
+create or replace function watch.set_settings(patch jsonb) returns jsonb
+language plpgsql security definer set search_path = watch, pg_temp as $$
+declare
+  bad text;
+begin
+  select string_agg(k, ', ') into bad from jsonb_object_keys(patch) k
+  where k = 'id' or k not in (select column_name from information_schema.columns
+                              where table_schema = 'watch' and table_name = 'settings');
+  if bad is not null then
+    raise exception 'Unknown setting: %', bad using errcode = '22023';
+  end if;
+  update watch.settings s set
+    step_goal = r.step_goal, calorie_goal = r.calorie_goal, distance_goal_m = r.distance_goal_m,
+    hr_monitoring = r.hr_monitoring, hr_alert_low = r.hr_alert_low, hr_alert_high = r.hr_alert_high,
+    hr_alert_active_high = r.hr_alert_active_high, spo2_alert_low = r.spo2_alert_low,
+    spo2_monitoring = r.spo2_monitoring, stress_monitoring = r.stress_monitoring,
+    notify_enabled = r.notify_enabled, notify_apps = r.notify_apps, find_phone = r.find_phone,
+    weather_enabled = r.weather_enabled, weather_place = r.weather_place, weather_lat = r.weather_lat,
+    weather_lon = r.weather_lon, gps_assist = r.gps_assist
+  from jsonb_populate_record((select t from watch.settings t where t.id = 1), patch) r
+  where s.id = 1;
+  return watch.settings();
+exception
+  when check_violation then raise exception 'Setting out of range' using errcode = '22023';
+  when not_null_violation then raise exception 'That setting can''t be empty' using errcode = '22023';
+end $$;
+
+-- Called by the app after each sync. Saving the same batch twice changes nothing,
 -- so the laptop can resend anything it isn't sure arrived. Timestamps are Unix seconds.
 --   {"run": {"started_at", "finished_at", "trigger", "ok", "error"},
 --    "device": {"address", "battery", "charging", "firmware"},
@@ -259,4 +315,4 @@ end $$;
 grant usage on schema watch to home_web;
 revoke all on all functions in schema watch from public;
 grant execute on function watch.state(), watch.workouts(date), watch.workout(int), watch.goals(),
-  watch.set_goals(int, int, int), watch.ingest(jsonb) to home_web;
+  watch.set_goals(int, int, int), watch.settings(), watch.set_settings(jsonb), watch.ingest(jsonb) to home_web;

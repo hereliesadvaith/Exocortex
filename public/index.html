@@ -108,20 +108,6 @@ main { padding-bottom: 60px; }
 .map .attr { position: absolute; right: 0; bottom: 0; padding: 2px 6px; font: 9px/1.3 var(--mono); background: var(--card); color: var(--muted); border-top-left-radius: 8px; }
 .map .attr a { color: inherit; }
 
-/* Watch */
-.runs { list-style: none; margin: 0; padding: 0; }
-.runs li { display: flex; gap: 10px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font: 12px/1.35 var(--mono); }
-.runs li:first-child { border-top: 0; }
-.runs .when { flex: none; width: 92px; color: var(--muted); }
-.runs .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.runs .err { color: var(--red); }
-.goals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-items: end; }
-.goals label { display: flex; flex-direction: column; gap: 6px; }
-.goals label > span { display: flex; align-items: center; gap: 6px; }
-.goals label i { width: 8px; height: 8px; border-radius: 50%; }
-.goals .btn { grid-column: 1 / -1; }
-.goals .note { grid-column: 1 / -1; margin: 0; }
-@media (max-width: 360px) { .goals { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -138,7 +124,6 @@ main { padding-bottom: 60px; }
   <div class="tabs" role="tablist" id="tabs">
     <button role="tab" data-tab="today">Today</button>
     <button role="tab" data-tab="history">History</button>
-    <button role="tab" data-tab="watch">Watch</button>
   </div>
 
   <div id="view"><div class="skeleton line"></div><div class="skeleton line"></div></div>
@@ -151,7 +136,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const rpc = (fn, args, opts) => exo.rpc(SCHEMA, fn, args, opts);
 const NS = "http://www.w3.org/2000/svg";
-const TABS = ["today", "history", "watch"];
+const TABS = ["today", "history"];
 
 // The watch's sport codes (from Gadgetbridge's CmfActivityType)
 const SPORTS = {3:"Indoor Running",2:"Outdoor Running",1:"Outdoor Walking",25:"Indoor Walking",5:"Outdoor Cycling",114:"Indoor Cycling",4:"Mountain Hike",26:"Hiking",24:"Cross Trainer",16:"Free Training",19:"Strength Training",15:"Yoga",33:"Boxing",14:"Rower",13:"Dynamic Cycle",115:"Stair Stepper",38:"Treadmill",53:"Kickboxing",92:"HIIT",78:"Fitness Exercises",6:"Jump Roping",44:"Pilates",116:"Crossfit",46:"Functional Training",47:"Physical Training",37:"Taekwondo",80:"Tae Bo",27:"Cross Country Running",41:"Karate",84:"Fencing",75:"Core Training",117:"Kendo",86:"Horizontal Bar",87:"Parallel Bar",146:"Cooldown",43:"Cross Training",17:"Sit Ups",77:"Fitness Gaming",148:"Aerobic Exercise",149:"Rolling",49:"Flexibility",35:"Gymnastics",39:"Track and Field",103:"Push Ups",153:"Battle Rope",154:"Smith Machine",102:"Pull Ups",104:"Plank",158:"Javelin",108:"Long Jump",106:"High Jump",95:"Trampoline",159:"Dumbbell",118:"Belly Dance",119:"Jazz Dance",51:"Latin Dance",54:"Ballet",52:"Street Dance",155:"Zumba",120:"Other Dance",88:"Roller Skating",56:"Martial Arts",31:"Tai Chi",89:"Hula Hooping",67:"Disc Sports",90:"Darts",48:"Archery",29:"Horse Riding",112:"Kite Flying",113:"Swing",21:"Stairs",66:"Fishing",150:"Hand Cycling",151:"Mind and Body",83:"Wrestling",156:"Kabaddi",160:"Karting",9:"Badminton",10:"Table Tennis",12:"Tennis",124:"Billiards",59:"Bowling",73:"Volleyball",32:"Shuttlecock",57:"Handball",58:"Baseball",85:"Softball",11:"Cricket",68:"Rugby",30:"Hockey",60:"Squash",129:"Dodgeball",7:"Soccer",8:"Basketball",55:"Australian Football",69:"Golf",91:"Pickleball",152:"Lacrosse",157:"Shot Put",125:"Beach Soccer",126:"Beach Volleyball",127:"Gateball",128:"Sepak Takraw",130:"Sailing",100:"Surfing",135:"Jet Skiing",76:"Skating",36:"Ice Hockey",61:"Curling",62:"Snowboarding",110:"Cross Country Skiing",72:"Snow Sports",34:"Skiing",138:"Luge",96:"Skateboarding",105:"Rock Climbing",147:"Hunting",142:"Parachuting",143:"Auto Racing",98:"Parkour"};
@@ -189,11 +174,6 @@ const ago = ts => {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return `${Math.round(s / 86400)} d ago`;
-};
-const when = ts => {
-  const d = new Date(ts);
-  return (iso(d) === S.today ? "" : d.toLocaleDateString(undefined, { day: "2-digit", month: "short" }) + " ") +
-    d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
 };
 const ICON = {
   left: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>`,
@@ -369,7 +349,7 @@ function render() {
   const r = route();
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === (r.workout ? "history" : tab))));
   if (r.workout) { tab = "history"; return renderWorkout(r.workout); }
-  ({ today: renderToday, history: renderHistory, watch: renderWatch })[tab]();
+  ({ today: renderToday, history: renderHistory })[tab]();
 }
 
 function renderToday() {
@@ -389,7 +369,7 @@ function renderToday() {
       <ul class="goal-rows">${items.map(it => `<li><i style="background:${it.color}"></i>
         <span class="k">${it.label}${it.unit ? ` <small>(${it.unit})</small>` : ""}</span>
         <span class="n"><b>${it.fmt(it.v)}</b><span>/${it.fmt(it.goal)}</span></span></li>`).join("")}</ul>
-      ${t.updated_at ? `<p class="note">As of ${esc(hm(new Date(t.updated_at) / 1000))}, the last sync from the watch.</p>` : ""}
+      <p class="note">${t.updated_at ? `As of ${esc(hm(new Date(t.updated_at) / 1000))}, the last sync from the watch. ` : ""}Goals and watch settings are in the Exocortex app on the phone.</p>
     </section>
     <section class="card">
       <h3>Heart rate</h3>
@@ -480,44 +460,6 @@ function bindBack() {
   $("#back").addEventListener("click", () => {
     if (fromList) { fromList = false; history.back(); }
     else { history.replaceState(null, "", location.pathname); render(); }
-  });
-}
-
-function renderWatch() {
-  const d = S.device || {}, g = S.settings;
-  const runs = S.runs;
-  $("#view").innerHTML = `
-    <section class="card">
-      <dl class="kv">
-        <dt>Battery</dt><dd>${d.battery != null ? `${d.battery}%${d.charging ? " · charging" : ""}` : "–"}</dd>
-        <dt>Firmware</dt><dd>${esc(d.firmware || "–")}</dd>
-        <dt>Address</dt><dd>${esc(d.address || "–")}</dd>
-        <dt>Last sync</dt><dd>${d.updated_at ? esc(when(d.updated_at)) : "never"}</dd>
-      </dl>
-      <p class="note">The laptop syncs the watch: when it connects, every hour while it stays connected, and with the sync button on the laptop's start page.</p>
-    </section>
-    <h2 class="section-title">Daily goals</h2>
-    <form class="card goals" id="goals">
-      <label><span><i style="background:var(--ring-cal)"></i>Calories (kcal)</span><input name="calorie_goal" type="number" inputmode="numeric" min="10" max="9999" step="10" value="${g.calorie_goal}"></label>
-      <label><span><i style="background:var(--ring-steps)"></i>Steps</span><input name="step_goal" type="number" inputmode="numeric" min="100" max="65000" step="100" value="${g.step_goal}"></label>
-      <label><span><i style="background:var(--ring-dist)"></i>Distance (km)</span><input name="distance_km" type="number" inputmode="decimal" min="0.1" max="65" step="0.1" value="${g.distance_goal_m / 1000}"></label>
-      <button class="btn primary">Save</button>
-      <p class="note">Shown on the Today tab, and sent to the watch at the next sync.</p>
-    </form>
-    <h2 class="section-title">Syncs <span class="count">${runs.length}</span></h2>
-    <section class="card">${runs.length ? `<ul class="runs">${runs.map(r => {
-      const c = Object.entries(r.counts || {}).filter(([, v]) => v).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ");
-      return `<li><span class="st ${r.ok ? "" : "down"}"></span><span class="when">${esc(when(r.started_at))}</span>
-        <span class="what">${esc(r.trigger)} · ${r.ok ? esc(c || "nothing new") : `<span class="err">${esc(r.error || "failed")}</span>`}</span></li>`;
-    }).join("")}</ul>` : `<div class="empty">No syncs yet</div>`}</section>`;
-  $("#goals").addEventListener("submit", async ev => {
-    ev.preventDefault();
-    const f = new FormData(ev.target);
-    try {
-      S.settings = await rpc("set_goals", { step_goal: +f.get("step_goal"), calorie_goal: +f.get("calorie_goal"),
-                                            distance_goal_m: Math.round(+f.get("distance_km") * 1000) });
-      exo.toast("Goals saved");
-    } catch (e) { exo.toast(e.message); }
   });
 }
 
