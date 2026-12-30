@@ -1,0 +1,117 @@
+# Watch
+
+Activity and workouts from a **CMF Watch Pro 2**, on the phone: today's calories, steps and distance against your goals, heart rate through the day, every workout with its training effect, heart-rate zones and route on a map, and the watch's battery, goals and sync log. It opens at **http://localhost/watch/**, and has a tile on the exocortex home page at http://localhost/.
+
+The phone never talks to the watch. The **laptop** does, over Bluetooth, with the client in [`laptop/`](laptop/): it syncs when the watch connects, every hour while it stays connected, and when you press the sync button on the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page. Each sync goes into the phone's database through one SQL function, `watch.ingest`.
+
+```
+watch ──BLE──► laptop: cmfwatch.py serve ──► outbox (SQLite) ──Wi-Fi──► phone nginx :80 ──► PostgREST ──► watch.ingest
+                  ▲ POST /sync (127.0.0.1:8787)                                                        │
+     desktop start page: sync button                         phone or laptop ──► /watch/ (static page) ┘ watch.state / .workouts / .workout
+```
+
+On the phone there's no server process of its own: the page is static, and its data and logic live in the `watch` schema, called through the PostgREST that the home page already runs. The look comes from the home page's `/ui.css`.
+
+## What's in the app
+
+| Tab | |
+|---|---|
+| **Today** | *Today's activities*: one stadium-shaped track per goal (calories, steps, distance), each filling clockwise from the top, with the numbers against the goals below. Then the latest heart rate and today's heart rate chart, with min, average, max and resting. |
+| **History** | Workouts by month (arrows, or pick a month that has any), with the month's totals. Tap one for its details: duration, distance, pace, calories, average heart rate, steps; the route on an OpenStreetMap map (when the watch recorded GPS); aerobic and anaerobic training effect, training load, recovery time and activity score; minutes in each heart-rate zone; and heart rate through the workout. The open workout is in the URL (`#workout/<id>`), so the back button closes it. |
+| **Watch** | Battery, firmware, last sync; the daily goals for calories, steps and distance; the last 10 syncs with what each brought in, or why it failed. |
+
+Every chart shows the exact value on hover or touch. The map's tiles come from `tile.openstreetmap.org`, so opening a workout with a route lets OpenStreetMap see which area it's in; everything else stays on the phone.
+
+The watch also measures sleep, SpO2 and stress. The client receives them with everything else (the watch hands its data over as one stream), and doesn't keep them.
+
+## Install
+
+### Phone
+
+Needs the exocortex core (the `main` branch) set up first: Postgres with PL/Python, nginx, PostgREST and the home page (`~/exocortex/home/install.sh`).
+
+```sh
+git clone -b watch https://github.com/hereliesadvaith/exocortex.git ~/apps/watch
+~/apps/watch/install.sh
+```
+
+`install.sh` is safe to run again (also after a `git pull`): it applies `schema.sql`, serves `public/` at `/watch/` through `$PREFIX/etc/nginx/apps.d/watch.conf`, registers the tile in `home.apps` with `api_schema = 'watch'`, runs `~/exocortex/home/sync-api.sh`, and checks that the page and the API answer. `./install.sh remove` takes it off nginx and the home page; the data stays in schema `watch`.
+
+The laptop has to be in the phone's allowlist (see [Other devices](https://github.com/hereliesadvaith/exocortex#other-devices) in the `main` README) to push its syncs.
+
+### Laptop
+
+Linux with a BlueZ that has the `org.bluez.Bearer.LE1` interface (tested with 5.88; check with `busctl introspect org.bluez /org/bluez/hci0/dev_<address>`) and [uv](https://docs.astral.sh/uv/). The same checkout works on the laptop:
+
+```sh
+git clone -b watch https://github.com/hereliesadvaith/exocortex.git ~/.workspace/exocortex-watch
+cd ~/.workspace/exocortex-watch/laptop
+uv run cmfwatch.py pair      # once, with the watch connected over Bluetooth
+./install.sh                 # the systemd user service, started now and at login
+```
+
+**Pairing unbinds the watch from any other app** (Nothing X, Gadgetbridge): it negotiates a new key, and only one app can hold it. To go back, pair the watch in that app again; this client then stops working until it pairs again too. The key is saved in `~/.config/cmfwatch/authkey` (mode 600).
+
+The service listens on `http://127.0.0.1:8787` only, and answers browser pages from `http://localhost` (the start page):
+
+| | |
+|---|---|
+| `GET /status` | Whether a sync is running, whether the watch is connected, the last sync's result, batches waiting for the phone |
+| `POST /sync` | Sync now; answers when it's done with what it brought in |
+| `POST /find` | Make the watch vibrate |
+
+Logs: `journalctl --user -u cmfwatch -f`. `./install.sh remove` stops and removes the service. By hand: `uv run cmfwatch.py info | sync | push | find`.
+
+Settings, as environment variables (`install.sh` writes `CMF_PHONE` and `CMF_ENV` into the unit if they're set when it runs):
+
+| | |
+|---|---|
+| `CMF_PHONE` | Overrides the phone's addresses. Normally they come from `EXO_PHONES` in the start page's `~/.srv/http/.env` (see the `desktop` README): one per Wi-Fi network, comma-separated, tried in turn, read again before every push, so editing it needs no restart. Default without either: `http://192.168.20.3,http://192.168.1.3` |
+| `CMF_ENV` | Read `EXO_PHONES` from another file instead of `~/.srv/http/.env` |
+| `CMF_ADDR` | The watch's Bluetooth address |
+| `CMF_PORT` | The service's port (default 8787) |
+| `CMF_DEBUG=1` | Log every packet |
+
+## How syncing works
+
+- **When:** BlueZ announces the watch connecting (back in range, laptop awake again); the service waits 10 seconds and syncs, unless it synced successfully in the last 10 minutes (the link sometimes drops and comes straight back, and its own LE connect counts as connecting too). While the watch stays connected, it also syncs every hour. The button syncs at once; if a sync is already running it waits for that one.
+- **The link:** the watch is a dual-mode device. BlueZ's usual connect brings up only the classic link (the watch's speaker and microphone), so the client connects the LE bearer itself (`org.bluez.Bearer.LE1.Connect`) and leaves it up afterwards: disconnecting through BlueZ would drop the audio link too.
+- **The protocol** follows [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge)'s `cmfwatchpro` driver: commands on the `fff1`/`fff2` characteristics, AES-128-CBC with a CRC32 per chunk, a pairing that starts with `AT GETSECRET` on the watch's shell characteristic, and a session key per connection from a nonce.
+- **Nothing gets lost:** the watch hands each reading over once. Every sync is saved in `~/.local/share/cmfwatch/outbox.db` before it goes to the phone, and stays marked unsent until `watch.ingest` accepts it; the next sync (or `cmfwatch.py push`) sends what's waiting, oldest first. Saving the same batch twice changes nothing, so resending is safe. Failed syncs are recorded too, so the app's sync log shows them.
+- **Goals:** before each sync the client reads the goals from the phone (`watch.goals`) and, if they changed since it last sent them (`~/.config/cmfwatch/goals-sent.json`), sets them on the watch too (step, distance and calorie goals are the ones the watch stores).
+- **Workouts** come as summaries (54 bytes each on the Watch Pro 2, decoded as in Gadgetbridge's `CmfWorkoutSummaryParser`) and GPS points (time, latitude, longitude); a workout's route is the points between its start and end. Newer watches' v3 summaries are logged, not decoded.
+- The watch repeats some readings within one sync; the client and `ingest` keep one per timestamp.
+
+## Data
+
+| | |
+|---|---|
+| `watch.activity` | The watch's running totals for the day at each sample: `steps`, `distance` (m), `calories` (kcal). They reset at midnight, so a day's total is its largest value, and steps in an hour are the difference between hours. |
+| `watch.heart_rate` | `bpm` at each reading; `source` is `auto` (automatic and manual measurements) or `workout` |
+| `watch.resting_hr` | The watch's resting heart rate estimates |
+| `watch.workouts` | One row per workout: `started_at`, `ended_at`, `sport` (the watch's code; the page has the names), `duration_s`, `hr_avg`, `calories`, `steps`, `distance_m`, `pace_s_km`, `has_gps`, `training_load`, `aerobic` and `anaerobic` (training effect, 0–5), `recovery_min`, `zones_min` (minutes in warm-up, fat burn, aerobic, anaerobic, maximum), `score`, and `raw` (the summary as sent, hex) |
+| `watch.gps` | GPS points from workouts: `ts`, `lat`, `lon` |
+| `watch.device` | The watch's address, battery, charging and firmware at the last sync (one row) |
+| `watch.settings` | `step_goal`, `calorie_goal` (kcal), `distance_goal_m` (one row) |
+| `watch.sync_runs` | Every sync: when, what started it (`connect`, `hourly`, `button`, `manual`), whether it worked, counts, error |
+
+Days are the database time zone's days (Asia/Kolkata on the phone).
+
+## API
+
+The page calls these through PostgREST at `/api/rpc/<function>` with the header `Accept-Profile: watch` (GET) or `Content-Profile: watch` (POST, JSON body). They're `SECURITY DEFINER`; the API role can call them and nothing else in the schema.
+
+| Function | |
+|---|---|
+| `state()` (GET) | Today's totals and heart rate, the latest reading, today's resting HR, goals, device, the last 10 syncs |
+| `workouts(month = today)` (GET) | The workouts started in that month (any day in it), newest first, and the months that have workouts |
+| `workout(id)` (GET) | One workout with its `route` (`[[ts, lat, lon], ...]`) and `heart_rate` (`[[ts, bpm], ...]`) |
+| `goals()` (GET) | The goals; the laptop reads them to set them on the watch |
+| `set_goals(step_goal, calorie_goal, distance_goal_m)` | Any of them |
+| `ingest(batch)` | Called by the laptop after each sync; the batch format is in `schema.sql` |
+
+```sh
+curl -s -H 'Accept-Profile: watch' 'http://localhost/api/rpc/workouts?month=2026-12-01'
+curl -s -X POST -H 'Content-Profile: watch' -H 'Content-Type: application/json' \
+  -d '{"step_goal": 10000}' http://localhost/api/rpc/set_goals
+```
