@@ -2,7 +2,7 @@
 
 Activity and workouts from a **CMF Watch Pro 2**, on the phone: today's calories, steps and distance against your goals, heart rate through the day, every workout with its training effect, heart-rate zones and route on a map. It opens at **http://localhost/watch/** on the phone (or the phone's address from the laptop), and has a tile on the exocortex home page at http://localhost/.
 
-The page only shows data. Syncing and settings are the **Exocortex Android app**'s job (the [`android`](https://github.com/hereliesadvaith/exocortex/tree/android) branch), on the same phone: it keeps a Bluetooth link to the watch, syncs by itself, and has the watch's settings (goals, health monitoring, notifications, weather, find my phone) under its Watch tile. Each sync goes into the database through one SQL function, `watch.ingest`.
+The page only shows data. Syncing and settings are the **Exocortex Android app**'s job (the [`android`](https://github.com/hereliesadvaith/Exocortex/tree/android) branch), on the same phone: it keeps a Bluetooth link to the watch, syncs by itself, and has the watch's settings (goals, health monitoring, notifications, weather, find my phone) under its Watch tile. Each sync goes into the database through one SQL function, `watch.ingest`.
 
 ```
 watch ──BLE──► Exocortex app (phone): outbox ──127.0.0.1──► nginx :80 ──► PostgREST ──► watch.ingest
@@ -32,7 +32,7 @@ The watch also measures sleep, SpO2 and stress. The sync receives them with ever
 Needs the exocortex core (the `main` branch) set up first: Postgres with PL/Python, nginx, PostgREST and the home page (`~/exocortex/home/install.sh`).
 
 ```sh
-git clone -b watch https://github.com/hereliesadvaith/exocortex.git ~/apps/watch
+git clone -b watch https://github.com/hereliesadvaith/Exocortex.git ~/apps/watch
 ~/apps/watch/install.sh
 ```
 
