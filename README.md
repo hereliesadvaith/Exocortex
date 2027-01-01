@@ -22,18 +22,18 @@ This branch (`main`) is the core. Everything else lives on its own branch, with 
 | Branch | What | Runs on | Opens at |
 |---|---|---|---|
 | `main` | MCP server, Postgres setup, PostgREST, nginx, the home page, shared `/ui.css` and `/ui.js`, backups, boot script | phone | `http://localhost/` |
-| [`watch`](https://github.com/hereliesadvaith/exocortex/tree/watch) | CMF Watch Pro 2: daily goal rings, heart rate, workouts with training effect, zones and route maps; synced by the laptop over Bluetooth | phone, and a sync service on the laptop | `/watch/` |
-| [`todos`](https://github.com/hereliesadvaith/exocortex/tree/todos) | Tasks with due dates, priorities, repeats and lists | phone | `/todos/` |
-| [`jobs`](https://github.com/hereliesadvaith/exocortex/tree/jobs) | Job hunt: applications, interview rounds, notice-period countdown | phone | `/jobs/` |
-| [`tvtime`](https://github.com/hereliesadvaith/exocortex/tree/tvtime) | Movies and series watched, with IMDb search and posters | phone | `/tvtime/` |
-| [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) | Browser start page for the laptop: clock, search, shortcuts, and the phone's apps in a slide-out panel | laptop | `http://localhost/` on the laptop |
+| [`watch`](https://github.com/hereliesadvaith/Exocortex/tree/watch) | CMF Watch Pro 2: daily goal rings, heart rate, workouts with training effect, zones and route maps; synced by the laptop over Bluetooth | phone, and a sync service on the laptop | `/watch/` |
+| [`todos`](https://github.com/hereliesadvaith/Exocortex/tree/todos) | Tasks with due dates, priorities, repeats and lists | phone | `/todos/` |
+| [`jobs`](https://github.com/hereliesadvaith/Exocortex/tree/jobs) | Job hunt: applications, interview rounds, notice-period countdown | phone | `/jobs/` |
+| [`tvtime`](https://github.com/hereliesadvaith/Exocortex/tree/tvtime) | Movies and series watched, with IMDb search and posters | phone | `/tvtime/` |
+| [`desktop`](https://github.com/hereliesadvaith/Exocortex/tree/desktop) | Browser start page for the laptop: clock, search, shortcuts, and the phone's apps in a slide-out panel | laptop | `http://localhost/` on the laptop |
 
 The apps run no process of their own: each is a schema in Postgres, called through PostgREST, plus static pages served by nginx (see [Adding a custom app](#adding-a-custom-app)).
 
 Once the core is set up (sections 1–4 below), installing an app is two commands on the phone, and `install.sh` is safe to run again after a `git pull`:
 
 ```sh
-git clone -b <app> https://github.com/hereliesadvaith/exocortex.git ~/apps/<app>
+git clone -b <app> https://github.com/hereliesadvaith/Exocortex.git ~/apps/<app>
 ~/apps/<app>/install.sh
 ```
 
@@ -107,7 +107,7 @@ Copy the **Client ID** and generate a **Client secret**.
 ### Install
 
 ```sh
-git clone https://github.com/hereliesadvaith/exocortex.git ~/exocortex
+git clone https://github.com/hereliesadvaith/Exocortex.git ~/exocortex
 cd ~/exocortex
 python -m venv --system-site-packages .venv                # sees Termux's python-cryptography
 export ANDROID_API_LEVEL=$(getprop ro.build.version.sdk)   # needed to compile the Rust packages
@@ -253,7 +253,7 @@ Android doesn't let apps read load, uptime, CPU, battery or temperature, so the 
 
 ### Other devices
 
-Out of the box only the phone itself can open the home page and the apps. To let your laptop in (for the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page, the [`watch`](https://github.com/hereliesadvaith/exocortex/tree/watch) app's sync from the laptop, or just a browser), add its address to the allowlist on the phone:
+Out of the box only the phone itself can open the home page and the apps. To let your laptop in (for the [`desktop`](https://github.com/hereliesadvaith/Exocortex/tree/desktop) start page, the [`watch`](https://github.com/hereliesadvaith/Exocortex/tree/watch) app's sync from the laptop, or just a browser), add its address to the allowlist on the phone:
 
 ```sh
 echo 'allow 192.168.20.4;  # laptop' >> $PREFIX/etc/nginx/lan-allow.conf
