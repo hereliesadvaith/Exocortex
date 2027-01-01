@@ -6,7 +6,8 @@ A personal server on an Android phone, running natively in Termux (no PRoot):
 - **PostgreSQL** with PL/Python, for data;
 - a **home page** at `http://localhost/` with your apps, an on/off switch for the MCP server, and the phone's status;
 - **apps** (watch, todos, jobs, TV Time) that keep their data in Postgres and their pages on the phone;
-- a **desktop start page** for the laptop that shows the same apps in a side panel over home Wi-Fi.
+- a **desktop start page** for the laptop that shows the same apps in a side panel over home Wi-Fi;
+- an **Android app** that syncs the watch over Bluetooth and holds its settings.
 
 <p>
   <img src="docs/screenshots/phone-home.png" alt="The phone's home page: apps, the MCP switch and status" width="260">
@@ -22,15 +23,16 @@ This branch (`main`) is the core. Everything else lives on its own branch, with 
 | Branch | What | Runs on | Opens at |
 |---|---|---|---|
 | `main` | MCP server, Postgres setup, PostgREST, nginx, the home page, shared `/ui.css` and `/ui.js`, backups, boot script | phone | `http://localhost/` |
-| [`watch`](https://github.com/hereliesadvaith/Exocortex/tree/watch) | CMF Watch Pro 2: daily goal rings, heart rate, workouts with training effect, zones and route maps; synced by the laptop over Bluetooth | phone, and a sync service on the laptop | `/watch/` |
+| [`watch`](https://github.com/hereliesadvaith/Exocortex/tree/watch) | CMF Watch Pro 2: daily goal rings, heart rate, workouts with training effect, zones and route maps; synced by the Android app | phone | `/watch/` |
 | [`todos`](https://github.com/hereliesadvaith/Exocortex/tree/todos) | Tasks with due dates, priorities, repeats and lists | phone | `/todos/` |
 | [`jobs`](https://github.com/hereliesadvaith/Exocortex/tree/jobs) | Job hunt: applications, interview rounds, notice-period countdown | phone | `/jobs/` |
 | [`tvtime`](https://github.com/hereliesadvaith/Exocortex/tree/tvtime) | Movies and series watched, with IMDb search and posters | phone | `/tvtime/` |
 | [`desktop`](https://github.com/hereliesadvaith/Exocortex/tree/desktop) | Browser start page for the laptop: clock, search, shortcuts, and the phone's apps in a slide-out panel | laptop | `http://localhost/` on the laptop |
+| [`android`](https://github.com/hereliesadvaith/Exocortex/tree/android) | The Exocortex Android app: syncs the watch over Bluetooth, holds its settings, and sends it notifications and weather | phone | its own app icon |
 
-The apps run no process of their own: each is a schema in Postgres, called through PostgREST, plus static pages served by nginx (see [Adding a custom app](#adding-a-custom-app)).
+The web apps (`watch`, `todos`, `jobs`, `tvtime`) run no process of their own: each is a schema in Postgres, called through PostgREST, plus static pages served by nginx (see [Adding a custom app](#adding-a-custom-app)).
 
-Once the core is set up (sections 1–4 below), installing an app is two commands on the phone, and `install.sh` is safe to run again after a `git pull`:
+Once the core is set up (sections 1–4 below), installing a web app is two commands on the phone, and `install.sh` is safe to run again after a `git pull`:
 
 ```sh
 git clone -b <app> https://github.com/hereliesadvaith/Exocortex.git ~/apps/<app>
@@ -253,7 +255,7 @@ Android doesn't let apps read load, uptime, CPU, battery or temperature, so the 
 
 ### Other devices
 
-Out of the box only the phone itself can open the home page and the apps. To let your laptop in (for the [`desktop`](https://github.com/hereliesadvaith/Exocortex/tree/desktop) start page, the [`watch`](https://github.com/hereliesadvaith/Exocortex/tree/watch) app's sync from the laptop, or just a browser), add its address to the allowlist on the phone:
+Out of the box only the phone itself can open the home page and the apps. To let your laptop in (for the [`desktop`](https://github.com/hereliesadvaith/Exocortex/tree/desktop) start page, or just a browser), add its address to the allowlist on the phone:
 
 ```sh
 echo 'allow 192.168.20.4;  # laptop' >> $PREFIX/etc/nginx/lan-allow.conf
