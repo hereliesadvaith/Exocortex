@@ -7,7 +7,7 @@ the Exocortex apps, one tile each. Everything goes into Exocortex on the same ph
 
 ## Tiles
 
-### Watch (CMF Watch Pro 2, the [`watch`](https://github.com/hereliesadvaith/exocortex/tree/watch) branch)
+### Watch (CMF Watch Pro 2, the [`watch`](https://github.com/hereliesadvaith/Exocortex/tree/watch) branch)
 
 - **Sync:** keeps a Bluetooth LE link to the watch and syncs when it connects (unless it
   synced in the last 10 minutes), every hour while it stays connected, and on **Sync now**.
