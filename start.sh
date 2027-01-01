@@ -35,11 +35,23 @@ rotate_log() {
   mv -f "$f" "$f.1"
 }
 
-alive() { [[ -f $1 ]] && kill -0 "$(cat "$1")" 2>/dev/null; }
+# alive <server|ngrok>: true if the pid in <name>.pid is alive and is that program.
+# PIDs get reused after a reboot, so a live pid alone proves nothing: its command line
+# must also contain the file that program is started with.
+alive() {
+  local pid pattern
+  case $1 in
+    server) pattern=server.py ;;
+    ngrok) pattern=ngrok.yml ;;
+    *) return 1 ;;
+  esac
+  pid=$(cat "$1.pid" 2>/dev/null) || return 1
+  [[ -n $pid ]] && grep -qaF "$pattern" "/proc/$pid/cmdline" 2>/dev/null
+}
 
 stop_pid() {  # stop_pid <pidfile> <name>
   local pidfile=$1 name=$2 pid
-  if [[ -f $pidfile ]] && pid=$(cat "$pidfile") && kill "$pid" 2>/dev/null; then
+  if alive "$name" && pid=$(cat "$pidfile") && kill "$pid" 2>/dev/null; then
     # Wait for it to actually exit so a quick restart doesn't hit a busy port.
     for _ in $(seq 10); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
     if kill -0 "$pid" 2>/dev/null; then
@@ -57,7 +69,7 @@ stop_pid() {  # stop_pid <pidfile> <name>
 
 # True once the server process is alive and answers HTTP on its port (any status, e.g. 401).
 server_up() {
-  alive server.pid || return 1
+  alive server || return 1
   "$PYTHON" - "$PORT" <<'EOF' 2>/dev/null
 import sys, urllib.request, urllib.error
 try:
@@ -73,13 +85,14 @@ start_server() {
   rotate_log server.log
   echo "===== $(date '+%Y-%m-%d %H:%M:%S') starting server ($(git rev-parse --short HEAD 2>/dev/null || echo unknown)) =====" >> server.log
   nohup "$PYTHON" server.py >> server.log 2>&1 &
-  echo $! > server.pid
+  local pid=$!
+  echo "$pid" > server.pid
   for _ in $(seq 30); do
     if server_up; then
       echo "server running (pid $(cat server.pid), port $PORT). logs: tail -f server.log"
       return 0
     fi
-    alive server.pid || break
+    kill -0 "$pid" 2>/dev/null || break   # not alive(): it may not have exec'd yet
     sleep 1
   done
   echo "server didn't come up, see server.log" >&2
@@ -92,7 +105,7 @@ start_server() {
 
 # Prints the public URL once the agent's tunnel is online.
 ngrok_url() {
-  alive ngrok.pid || return 1
+  alive ngrok || return 1
   "$PYTHON" - "$NGROK_API" <<'EOF' 2>/dev/null
 import json, sys, urllib.request
 tunnels = json.load(urllib.request.urlopen(f"http://{sys.argv[1]}/api/tunnels", timeout=3))["tunnels"]
@@ -122,14 +135,14 @@ start_ngrok() {
   # ngrok.yml: DNS settings that make it work on Android (see the file).
   nohup "$NGROK_BIN" http "127.0.0.1:$PORT" --url "https://$NGROK_DOMAIN" --config ngrok.yml \
     --log stdout --log-format logfmt --log-level warn >> ngrok.log 2>&1 &
-  echo $! > ngrok.pid
-  local url
+  local pid=$! url
+  echo "$pid" > ngrok.pid
   for _ in $(seq 30); do
     if url=$(ngrok_url); then
       echo "ngrok tunnel: $url -> 127.0.0.1:$PORT"
       return 0
     fi
-    alive ngrok.pid || break
+    kill -0 "$pid" 2>/dev/null || break   # not alive(): it may not have exec'd yet
     sleep 1
   done
   echo "ngrok didn't come up; its errors (full log: ngrok.log):" >&2
@@ -137,7 +150,7 @@ start_ngrok() {
     | grep -vE 'netlinkrib' | grep -E 'lvl=(eror|crit|warn)|ERR_NGROK' | tail -8 >&2 || true
   # ngrok keeps retrying by itself, so a slow network (or a phone that just booted)
   # only delays the tunnel. Leave it running unless it has exited.
-  if alive ngrok.pid; then
+  if alive ngrok; then
     echo "ngrok is still running and retrying; check with: ./start.sh status" >&2
   else
     rm -f ngrok.pid
@@ -234,7 +247,7 @@ case "${1:-}" in
     update
     ;;
   -d|"")
-    if alive server.pid; then
+    if alive server; then
       echo "server already running (pid $(cat server.pid)); use ./start.sh restart" >&2
       start_ngrok || true
       exit 1
