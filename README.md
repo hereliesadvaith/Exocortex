@@ -45,7 +45,7 @@ Keys don't fire while you're typing in a field, or while the focus is inside an 
 The page has to be served from exactly **`http://localhost`** (port 80): it's the only origin the phone's API lets a browser page call. Opened as a file, or on another port, the start page still works but the phone apps don't appear.
 
 ```sh
-git clone -b desktop https://github.com/hereliesadvaith/exocortex.git ~/.srv/http
+git clone -b desktop https://github.com/hereliesadvaith/Exocortex.git ~/.srv/http
 ```
 
 Point nginx at it. In `/etc/nginx/nginx.conf`, inside `location / { ... }` of the `localhost` server:
@@ -71,7 +71,7 @@ Chrome: Settings → On startup → **Open a specific page** → `http://localho
 
 ### 3. Let the laptop reach the phone
 
-On the phone, add the laptop's address to the home page's allowlist and reload nginx (see "How it works" in the [`main` README](https://github.com/hereliesadvaith/exocortex#how-it-works)):
+On the phone, add the laptop's address to the home page's allowlist and reload nginx (see "How it works" in the [`main` README](https://github.com/hereliesadvaith/Exocortex#how-it-works)):
 
 ```sh
 echo 'allow 192.168.20.4;  # laptop' >> $PREFIX/etc/nginx/lan-allow.conf
