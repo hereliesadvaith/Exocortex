@@ -12,14 +12,14 @@ phone or laptop ──► nginx :80 (phone + allowlist) ─┬─ /tvtime/  ─�
 
 There's no server process of its own: the page is static, and its data and logic live in the `tvtime` schema, called through the PostgREST the home page already runs. The look comes from the home page's `/ui.css`.
 
-From a laptop on the same Wi-Fi it opens at `http://<phone>/tvtime/` once the laptop is in the phone's allowlist (see [Other devices](https://github.com/hereliesadvaith/exocortex#other-devices) in the `main` README), and in the side panel of the [`desktop`](https://github.com/hereliesadvaith/exocortex/tree/desktop) start page.
+From a laptop on the same Wi-Fi it opens at `http://<phone>/tvtime/` once the laptop is in the phone's allowlist (see [Other devices](https://github.com/hereliesadvaith/Exocortex#other-devices) in the `main` README), and in the side panel of the [`desktop`](https://github.com/hereliesadvaith/Exocortex/tree/desktop) start page.
 
 ## Install
 
 Needs the exocortex core (the `main` branch) set up first: Postgres with PL/Python, nginx, PostgREST and the home page (`~/exocortex/home/install.sh`).
 
 ```sh
-git clone -b tvtime https://github.com/hereliesadvaith/exocortex.git ~/apps/tvtime
+git clone -b tvtime https://github.com/hereliesadvaith/Exocortex.git ~/apps/tvtime
 ~/apps/tvtime/install.sh
 ```
 
